@@ -19,7 +19,7 @@ class ExternalDisplayController {
     /// Find the target external screen based on saved screen ID, or first non-main screen
     func targetScreen() -> NSScreen? {
         let settings = NotchSettings.shared
-        let screens = NSScreen.screens.filter { $0 != NSScreen.main }
+        let screens = NSScreen.screens.filter { $0 != NSScreen.screens.first }
         guard !screens.isEmpty else { return nil }
 
         // Try to find saved screen
@@ -67,6 +67,8 @@ class ExternalDisplayController {
             backing: .buffered,
             defer: false
         )
+        // The dedicated output must remain capturable for DisplayLink.
+        panel.sharingType = .readOnly
         panel.isOpaque = true
         panel.backgroundColor = .black
         panel.hasShadow = false
@@ -119,6 +121,9 @@ struct ExternalDisplayView: View {
     @Bindable var speechRecognizer: SpeechRecognizer
     let mirrorAxis: MirrorAxis?
     let handlesAutoNextPage: Bool
+    var presentation: Presentation = .external
+    @State private var showControls = false
+    private var style: ReadingStyle { PresentationSettings.shared[presentation] }
 
     private var words: [String] { content.words }
     private var totalCharCount: Int { content.totalCharCount }
@@ -193,7 +198,7 @@ struct ExternalDisplayView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            style.background.color.ignoresSafeArea()
 
             if isDone && (listeningMode == .wordTracking || hasNextPage) {
                 doneView
@@ -247,17 +252,11 @@ struct ExternalDisplayView: View {
 
     private var prompterView: some View {
         GeometryReader { geo in
-            let fontSize = max(48, min(96, geo.size.width / 14))
-            let hPad = max(40, geo.size.width * 0.08)
-
-            VStack(spacing: 0) {
-                Spacer().frame(height: 20)
-
+            ZStack(alignment: .bottom) {
                 SpeechScrollView(
                     words: words,
                     highlightedCharCount: effectiveCharCount,
-                    font: NotchSettings.shared.fontFamilyPreset.font(size: fontSize),
-                    highlightColor: NotchSettings.shared.fontColorPreset.color,
+                    style: style,
                     cueColor: NotchSettings.shared.cueColorPreset.color,
                     cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                     cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
@@ -278,18 +277,11 @@ struct ExternalDisplayView: View {
                     smoothScroll: listeningMode != .wordTracking,
                     smoothWordProgress: timerWordProgress,
                     isListening: isEffectivelyListening,
-                    readingPosition: NotchSettings.shared.readingPosition,
-                    centerSmoothScrolling: true,
                     navigationRevision: speechRecognizer.playback.positionRevision,
                     handlesNavigation: { !handlesAutoNextPage || !TextreamService.shared.externalDisplayController.isShowing },
-                    paragraphBreakBeforeWordIndices: NotchSettings.shared.showParagraphDividers
-                        ? content.paragraphBreakBeforeWordIndices
-                        : []
+                    paragraphBreakBeforeWordIndices: content.paragraphBreakBeforeWordIndices
                 )
                 .id(content.currentPageIndex)
-                .padding(.horizontal, hPad)
-
-                Spacer().frame(height: 20)
 
                 HStack(alignment: .center, spacing: 16) {
                     AudioWaveformProgressView(
@@ -332,8 +324,17 @@ struct ExternalDisplayView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, hPad)
-                .padding(.bottom, 40)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .background(.black.opacity(0.8))
+                .opacity(showControls ? 1 : 0)
+                .allowsHitTesting(showControls)
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): showControls = point.y >= geo.size.height - 68
+                case .ended: showControls = false
+                }
             }
         }
     }

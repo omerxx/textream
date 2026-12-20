@@ -342,7 +342,8 @@ class NotchOverlayController: NSObject {
             content: overlayContent,
             speechRecognizer: speechRecognizer,
             mirrorAxis: nil,
-            handlesAutoNextPage: true
+            handlesAutoNextPage: true,
+            presentation: .fullscreen
         )
         let contentView = NSHostingView(rootView: fullscreenView)
 
@@ -449,7 +450,7 @@ class NotchOverlayController: NSObject {
                 self.perform(action)
                 return nil
             }
-            if event.keyCode == 53 { // ESC
+            if isReadingWindow && event.keyCode == 53 { // ESC
                 if self.overlayContent.showPagePicker {
                     self.overlayContent.showPagePicker = false
                     return nil
@@ -570,6 +571,13 @@ class NotchOverlayController: NSObject {
 
     var isShowing: Bool {
         panel != nil
+    }
+
+    // Keep the settings sheet accessible even on a single fullscreen display.
+    // Only the primary panel changes level; external output keeps presenting.
+    func setEditingPresentation(_ editing: Bool) {
+        panel?.level = editing ? .normal : .screenSaver
+        if !editing { panel?.makeKey() }
     }
 
     // MARK: - Floating Stop Button
@@ -841,14 +849,14 @@ struct NotchOverlayView: View {
                         topInset: currentTopInset,
                         bottomRadius: currentBottomRadius
                     )
-                    .fill(.black.opacity(1.0 - transparencyOpacity))
+                    .fill(PresentationSettings.shared[.pinned].background.color.opacity(1.0 - transparencyOpacity))
                     .frame(width: currentWidth, height: currentHeight)
                 } else {
                     DynamicIslandShape(
                         topInset: currentTopInset,
                         bottomRadius: currentBottomRadius
                     )
-                    .fill(.black)
+                    .fill(PresentationSettings.shared[.pinned].background.color)
                     .frame(width: currentWidth, height: currentHeight)
                 }
 
@@ -975,8 +983,7 @@ struct NotchOverlayView: View {
             SpeechScrollView(
                 words: words,
                 highlightedCharCount: effectiveCharCount,
-                font: NotchSettings.shared.font,
-                highlightColor: NotchSettings.shared.fontColorPreset.color,
+                style: PresentationSettings.shared[.pinned],
                 cueColor: NotchSettings.shared.cueColorPreset.color,
                 cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                 cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
@@ -997,16 +1004,11 @@ struct NotchOverlayView: View {
                 smoothScroll: listeningMode != .wordTracking,
                 smoothWordProgress: timerWordProgress,
                 isListening: isEffectivelyListening,
-                readingPosition: NotchSettings.shared.readingPosition,
                 navigationRevision: speechRecognizer.playback.positionRevision,
                 handlesNavigation: { !TextreamService.shared.externalDisplayController.isShowing },
-                paragraphBreakBeforeWordIndices: NotchSettings.shared.showParagraphDividers
-                    ? content.paragraphBreakBeforeWordIndices
-                    : []
+                paragraphBreakBeforeWordIndices: content.paragraphBreakBeforeWordIndices
             )
             .id(content.currentPageIndex)
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
             .mask {
                 VStack(spacing: 0) {
                     Color.white
@@ -1437,12 +1439,12 @@ struct FloatingOverlayView: View {
                     ZStack {
                         GlassEffectView()
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(.black.opacity(NotchSettings.shared.glassOpacity))
+                            .fill(PresentationSettings.shared[.floating].background.color.opacity(NotchSettings.shared.glassOpacity))
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                 } else {
                     RoundedRectangle(cornerRadius: 16)
-                        .fill(.black)
+                        .fill(PresentationSettings.shared[.floating].background.color)
                 }
             }
         )
@@ -1510,8 +1512,7 @@ struct FloatingOverlayView: View {
             SpeechScrollView(
                 words: words,
                 highlightedCharCount: effectiveCharCount,
-                font: NotchSettings.shared.font,
-                highlightColor: NotchSettings.shared.fontColorPreset.color,
+                style: PresentationSettings.shared[.floating],
                 cueColor: NotchSettings.shared.cueColorPreset.color,
                 cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                 cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
@@ -1532,16 +1533,11 @@ struct FloatingOverlayView: View {
                 smoothScroll: listeningMode != .wordTracking,
                 smoothWordProgress: timerWordProgress,
                 isListening: isEffectivelyListening,
-                readingPosition: NotchSettings.shared.readingPosition,
                 navigationRevision: speechRecognizer.playback.positionRevision,
                 handlesNavigation: { !TextreamService.shared.externalDisplayController.isShowing },
-                paragraphBreakBeforeWordIndices: NotchSettings.shared.showParagraphDividers
-                    ? content.paragraphBreakBeforeWordIndices
-                    : []
+                paragraphBreakBeforeWordIndices: content.paragraphBreakBeforeWordIndices
             )
             .id(content.currentPageIndex)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
 
             HStack(alignment: .center, spacing: 8) {
                 AudioWaveformProgressView(

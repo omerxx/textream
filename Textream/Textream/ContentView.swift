@@ -600,6 +600,10 @@ Happy presenting! [wave]
             if isShowing && isRecording {
                 stopRecording()
             }
+            if !isShowing && service.overlayController.isShowing {
+                service.hideMainWindow()
+                service.overlayController.setEditingPresentation(false)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .startPrompter)) { _ in
             // ⌘↩ from the editor. The main window hides while the prompter runs,
@@ -611,7 +615,8 @@ Happy presenting! [wave]
         .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
             // Reading hides the editor. Bring its sheet back without ending playback.
             if service.overlayController.isShowing {
-                NSApp.windows.first { !($0 is NSPanel) && $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+                service.overlayController.setEditingPresentation(true)
+                NSApp.windows.first { !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
             }
             showSettings = true
         }

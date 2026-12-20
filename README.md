@@ -2,7 +2,11 @@
   <img src="Textream/Textream/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width="128" height="128" alt="Textream icon">
 </p>
 
-<h1 align="center">Textream</h1>
+<h1 align="center">Textream Custom</h1>
+
+**Apple Silicon fork:** [Installation, live typography, Elgato setup and maintenance](CUSTOM.md) · [Download a build](https://github.com/omerxx/textream/actions/workflows/release.yml)
+
+The documentation and App Store/Homebrew links below describe **upstream Textream**, not this custom build.
 
 <p align="center">
   <strong>A free teleprompter for Mac, iPhone, and iPad.</strong>

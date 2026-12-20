@@ -20,7 +20,8 @@ subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-target',
                 '-I', str(products), '-F', str(products), str(products / 'TranscribeCpp.o'),
                 '-framework', 'CTranscribe', '-Xlinker', '-rpath', '-Xlinker', str(products),
                 *map(str, (p for p in sources if p != entry)),
-                str(temp / 'TextreamApp.swift'), str(root / 'Tests/AudioCleanup/main.swift'),
+                str(temp / 'TextreamApp.swift'), str(root / 'Tests/PresentationTests.swift'),
+                str(root / 'Tests/AudioCleanup/main.swift'),
                 '-o', str(temp / 'audio-cleanup-test')], check=True)
 try:
     subprocess.run([str(temp / 'audio-cleanup-test')], check=True, timeout=10)

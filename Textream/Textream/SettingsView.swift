@@ -189,8 +189,6 @@ struct NotchPreviewContent: View {
     private var readingPreviewLayoutIdentity: String {
         [
             settings.listeningMode.rawValue,
-            settings.fontFamilyPreset.rawValue,
-            settings.fontSizePreset.rawValue,
             settings.showParagraphDividers ? "dividers" : "continuous"
         ].joined(separator: "|")
     }
@@ -207,8 +205,7 @@ struct NotchPreviewContent: View {
             // settings preview deliberately leaves that chrome invisible.
             let pinnedBottomChromeHeight: CGFloat = isPinned ? 44 : 0
             let outerHorizontalPadding: CGFloat = isPinned ? 16 : 20
-            let textHorizontalPadding: CGFloat = isPinned ? 12 : 16
-            let textTopPadding: CGFloat = isPinned ? 6 : 10
+            let style = PresentationSettings.shared[isPinned ? .pinned : .floating]
 
             ZStack(alignment: .top) {
                 // Shape: concave corners flatten via cornerPhase, then cross-fade to rounded via offsetPhase
@@ -221,7 +218,7 @@ struct NotchPreviewContent: View {
                                 topInset: 16 * (1 - cornerPhase),
                                 bottomRadius: 18
                             )
-                            .fill(.black.opacity(1.0 - settings.overlayTransparencyOpacity))
+                            .fill(style.background.color.opacity(1.0 - settings.overlayTransparencyOpacity))
                         }
                         .clipShape(DynamicIslandShape(
                             topInset: 16 * (1 - cornerPhase),
@@ -232,7 +229,7 @@ struct NotchPreviewContent: View {
                             topInset: 16 * (1 - cornerPhase),
                             bottomRadius: 18
                         )
-                        .fill(.black)
+                        .fill(style.background.color)
                     }
                 }
                 .opacity(Double(1 - offsetPhase))
@@ -243,12 +240,12 @@ struct NotchPreviewContent: View {
                         ZStack {
                             GlassEffectView()
                             RoundedRectangle(cornerRadius: 16)
-                                .fill(.black.opacity(settings.glassOpacity))
+                                .fill(style.background.color.opacity(settings.glassOpacity))
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     } else {
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(.black)
+                            .fill(style.background.color)
                     }
                 }
                 .opacity(Double(offsetPhase))
@@ -269,23 +266,16 @@ struct NotchPreviewContent: View {
                         highlightedCharCount: settings.listeningMode == .wordTracking
                             ? Self.highlightedCount
                             : Self.previewWords.count * 5,
-                        font: settings.font,
-                        highlightColor: settings.fontColorPreset.color,
+                        style: style,
                         cueColor: settings.cueColorPreset.color,
                         cueUnreadOpacity: settings.cueBrightness.unreadOpacity,
                         cueReadOpacity: settings.cueBrightness.readOpacity,
                         smoothScroll: settings.listeningMode != .wordTracking,
                         smoothWordProgress: previewWordProgress,
                         isListening: true,
-                        readingPosition: settings.readingPosition,
-                        readingPositionTransitionDuration: reduceMotion ? 0 : 0.28,
-                        paragraphBreakBeforeWordIndices: settings.showParagraphDividers
-                            ? Self.paragraphBreaks
-                            : []
+                        paragraphBreakBeforeWordIndices: Self.paragraphBreaks
                     )
                     .id("\(readingPreviewLayoutIdentity)|\(previewCycle)")
-                    .padding(.horizontal, textHorizontalPadding)
-                    .padding(.top, textTopPadding)
 
                     Color.clear
                         .frame(height: pinnedBottomChromeHeight)
@@ -350,12 +340,13 @@ struct NotchPreviewContent: View {
 // MARK: - Settings Tabs
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case appearance, guidance, reading, teleprompter, external, browser, director
+    case typography, appearance, guidance, reading, teleprompter, external, browser, director
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .typography: return "Typography & Layout"
         case .appearance: return "Appearance"
         case .guidance:   return "Guidance"
         case .reading:    return "Reading"
@@ -368,6 +359,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .typography: return "textformat.size"
         case .appearance: return "paintpalette"
         case .guidance:   return "waveform"
         case .reading:    return "book"
@@ -382,18 +374,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 // MARK: - Settings View
 
 struct SettingsView: View {
-    /// Segmented controls grew on macOS 26+ (up to ~374pt for the overlay mode
-    /// picker). At 500pt the content column (~312pt) overflowed and SwiftUI
-    /// centered it, clipping both edges of the sheet. Older systems keep 500pt.
-    private static var sheetWidth: CGFloat {
-        if #available(macOS 26, *) { return 600 }
-        return 500
-    }
-
     @Bindable var settings: NotchSettings
     @Environment(\.dismiss) private var dismiss
     @State private var previewController = NotchPreviewController()
-    @State private var selectedTab: SettingsTab = .appearance
+    @State private var selectedTab: SettingsTab = .typography
     @State private var showResetConfirmation = false
     @State private var guidanceTestEngine: SpeechEngine?
 
@@ -432,7 +416,7 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(12)
-            .frame(width: 155)
+            .frame(width: 206)
             .frame(maxHeight: .infinity)
             .background(Color.primary.opacity(0.04))
 
@@ -441,6 +425,8 @@ struct SettingsView: View {
             // Content
             VStack(spacing: 0) {
                 switch selectedTab {
+                case .typography:
+                    TypographySettingsView()
                 case .appearance:
                     appearanceTab
                 case .guidance:
@@ -480,7 +466,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: Self.sheetWidth, height: 500)
+        .frame(width: 740, height: 540)
         .background(.ultraThinMaterial)
         .sheet(item: $guidanceTestEngine) { engine in
             GuidanceTestSheet(engine: engine)
@@ -496,7 +482,7 @@ struct SettingsView: View {
             Text("This will restore all settings to their defaults.")
         }
         .onAppear {
-            if settings.overlayMode != .fullscreen {
+            if !isPrompterActive && settings.overlayMode != .fullscreen {
                 previewController.show(settings: settings)
                 if settings.followCursorWhenUndocked && settings.overlayMode == .floating {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -512,7 +498,7 @@ struct SettingsView: View {
             previewController.hide()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if settings.overlayMode != .fullscreen {
+            if !isPrompterActive && settings.overlayMode != .fullscreen {
                 previewController.show(settings: settings)
                 if settings.followCursorWhenUndocked && settings.overlayMode == .floating {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -529,6 +515,7 @@ struct SettingsView: View {
             }
         }
         .onChange(of: settings.overlayMode) { _, mode in
+            guard !isPrompterActive else { return }
             if mode == .fullscreen {
                 previewController.hide()
             } else {
@@ -547,121 +534,7 @@ struct SettingsView: View {
     private var appearanceTab: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                // Font Family
-                Text("Font")
-                    .font(.system(size: 13, weight: .medium))
-
-                HStack(spacing: 8) {
-                    ForEach(FontFamilyPreset.allCases) { preset in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                settings.fontFamilyPreset = preset
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                Text("Ag")
-                                    .font(Font(preset.font(size: 16)))
-                                    .foregroundStyle(settings.fontFamilyPreset == preset ? Color.accentColor : .primary)
-                                Text(preset.label)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(settings.fontFamilyPreset == preset ? Color.accentColor : .secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(settings.fontFamilyPreset == preset ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(settings.fontFamilyPreset == preset ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1.5)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                // Text Size
-                Text("Size")
-                    .font(.system(size: 13, weight: .medium))
-
-                HStack(spacing: 8) {
-                    ForEach(FontSizePreset.allCases) { preset in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                settings.fontSizePreset = preset
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                Text("Ag")
-                                    .font(Font(settings.fontFamilyPreset.font(size: preset.pointSize * 0.7)))
-                                    .foregroundStyle(settings.fontSizePreset == preset ? Color.accentColor : .primary)
-                                Text(preset.label)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(settings.fontSizePreset == preset ? Color.accentColor : .secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(settings.fontSizePreset == preset ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(settings.fontSizePreset == preset ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1.5)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                Divider()
-
-                // Highlight Color
-                Text("Highlight Color")
-                    .font(.system(size: 13, weight: .medium))
-
-                HStack(spacing: 8) {
-                    ForEach(FontColorPreset.allCases) { preset in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                settings.fontColorPreset = preset
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                Circle()
-                                    .fill(preset.color)
-                                    .frame(width: 22, height: 22)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-                                    )
-                                    .overlay(
-                                        settings.fontColorPreset == preset
-                                            ? Image(systemName: "checkmark")
-                                                .font(.system(size: 10, weight: .bold))
-                                                .foregroundStyle(preset == .white ? .black : .white)
-                                            : nil
-                                    )
-                                Text(preset.label)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(settings.fontColorPreset == preset ? .primary : .secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(settings.fontColorPreset == preset ? preset.color.opacity(0.1) : Color.primary.opacity(0.05))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(settings.fontColorPreset == preset ? preset.color.opacity(0.4) : Color.clear, lineWidth: 1.5)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
+                Button("Edit script typography and colors…") { selectedTab = .typography }
                 // Cue Color
                 Text("Cue Color")
                     .font(.system(size: 13, weight: .medium))
@@ -905,28 +778,7 @@ struct SettingsView: View {
     private var readingTab: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Reading Position")
-                            .font(.system(size: 13, weight: .medium))
-                        Spacer()
-                        Picker("Reading Position", selection: $settings.readingPosition) {
-                            ForEach(ReadingPosition.allCases) { position in
-                                Text(position.label).tag(position)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 190)
-                    }
-
-                    Text("Near Top keeps the previous line visible above the active line.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider()
-
+                Button("Edit reading position…") { selectedTab = .typography }
                 Toggle(isOn: $settings.showParagraphDividers) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Show Paragraph Dividers")
@@ -1575,6 +1427,7 @@ struct SettingsView: View {
         settings.notchWidth = NotchSettings.defaultWidth
         settings.textAreaHeight = NotchSettings.defaultHeight
         settings.speechLocale = NotchSettings.defaultLocale
+        PresentationSettings.shared.resetProfiles()
         settings.fontSizePreset = .lg
         settings.fontFamilyPreset = .sans
         settings.fontColorPreset = .white
@@ -1610,7 +1463,7 @@ struct SettingsView: View {
     }
 
     private func refreshScreens() {
-        availableScreens = NSScreen.screens.filter { $0 != NSScreen.main }
+        availableScreens = NSScreen.screens.filter { $0 != NSScreen.screens.first }
         if settings.externalScreenID == 0, let first = availableScreens.first {
             settings.externalScreenID = first.displayID
         }
