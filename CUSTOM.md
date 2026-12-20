@@ -36,7 +36,7 @@
   does not switch the output device. Set routing before starting.
 - Start reading with **⌘Return**. To edit live, activate Textream Custom and
   press **⌘,**. Done returns to reading. Hover at the bottom edge of external
-  or fullscreen output for transport controls. Use the Reading tab to hide the clock.
+  or fullscreen output for transport controls. Use the Teleprompter tab to hide the clock.
 - Sliders update live. Type a value and commit with Return or Tab for precision,
   including sizes above 250 pt. Pick a font with the desired weight installed;
   macOS may substitute a face. Width 0 means no additional limit. Source line
@@ -68,7 +68,8 @@ git fetch origin
 git fetch upstream master
 git switch main
 git pull --ff-only origin main
-git switch -c sync/upstream-$(date +%Y%m%d)
+sync_branch="sync/upstream-$(date +%Y%m%d)"
+git switch -c "$sync_branch"
 git merge upstream/master
 # Review changes and resolve conflicts before proceeding.
 git diff --stat main
@@ -76,7 +77,7 @@ bash Tests/run.sh
 bash Textream/build.sh
 bash Tests/run-audio-cleanup.sh
 git switch main
-git merge --ff-only -
+git merge --ff-only "$sync_branch"
 git push origin main
 gh run list -R omerxx/textream --branch main
 ```
