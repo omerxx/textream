@@ -19,7 +19,9 @@ struct ContentView: View {
     @State private var isDroppingPresentation = false
     @State private var dropError: String?
     @State private var dropAlertTitle: String = "Import Error"
-    @State private var showSettings = false
+    @State private var selectedTab = SettingsTab.typography
+    @State private var recordTake = false
+    private let recorder = QuickTimeRecorder.shared
     @State private var showAbout = false
     @State private var languageSuggestion: SpeechLanguageSuggestion?
     @State private var ignoredLanguageIdentifier: String?
@@ -399,7 +401,7 @@ Happy presenting! [wave]
             Color.clear
                 .contentShape(Rectangle())
                 .onDrop(of: [.fileURL], isTargeted: $isDroppingPresentation) { providers in
-                    guard let provider = providers.first else { return false }
+                    guard !isRunning, let provider = providers.first else { return false }
                     _ = provider.loadObject(ofClass: URL.self) { url, _ in
                         guard let url else { return }
                         let ext = url.pathExtension.lowercased()
@@ -476,9 +478,9 @@ Happy presenting! [wave]
             Spacer()
 
             Button {
-                showSettings = true
+                selectedTab = .director
             } label: {
-                Text("Open Settings")
+                Text("Director Settings")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -501,18 +503,38 @@ Happy presenting! [wave]
     }
 
     var body: some View {
-        Group {
+        HStack(spacing: 0) {
             if NotchSettings.shared.directorModeEnabled {
                 directorOverlay
             } else {
                 NavigationSplitView {
                     pageSidebar
+                        .navigationSplitViewColumnWidth(min: 120, ideal: 155, max: 210)
+                        .disabled(isRunning)
                 } detail: {
-                    mainContent
+                    VStack(spacing: 0) {
+                        SessionControls(running: isRunning, dictating: isRecording, armed: $recordTake)
+                        Divider()
+                        if isRunning {
+                            LiveMonitor(controller: service.overlayController)
+                                .frame(height: 175)
+                            Divider()
+                        }
+                        mainContent
+                        if isRunning {
+                            Text("Script edits apply on the next take.")
+                                .font(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
+                        }
+                    }
+                    .frame(minWidth: 380)
                 }
-                .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
             }
+            Divider()
+            SettingsView(settings: NotchSettings.shared, selectedTab: $selectedTab, running: isRunning)
         }
+        .alert("QuickTime recording", isPresented: Binding(
+            get: { recorder.failure != nil }, set: { if !$0 { recorder.failure = nil } }
+        )) { Button("OK") { recorder.failure = nil } } message: { Text(recorder.failure ?? "") }
         .alert(dropAlertTitle, isPresented: Binding(get: { dropError != nil }, set: { if !$0 { dropError = nil } })) {
             Button("OK") { dropError = nil }
         } message: {
@@ -526,7 +548,7 @@ Happy presenting! [wave]
         } message: {
             Text(dictation.error ?? "")
         }
-        .frame(minWidth: 360, minHeight: 240)
+        .frame(minWidth: 1020, idealWidth: 1280, minHeight: 620, idealHeight: 790)
         .background(.ultraThinMaterial)
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -551,6 +573,8 @@ Happy presenting! [wave]
                     }
                     .buttonStyle(.plain)
 
+                    .disabled(isRunning)
+
                     // Add page button in toolbar
                     Button {
                         if isRecording {
@@ -570,9 +594,10 @@ Happy presenting! [wave]
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .disabled(isRunning)
 
                     Button {
-                        showSettings = true
+                        selectedTab = .guidance
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: NotchSettings.shared.listeningMode.icon)
@@ -590,35 +615,17 @@ Happy presenting! [wave]
                 .padding(.horizontal, 8)
             }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsView(settings: NotchSettings.shared)
-        }
+
         .sheet(isPresented: $showAbout) {
             AboutView()
         }
-        .onChange(of: showSettings) { _, isShowing in
-            if isShowing && isRecording {
-                stopRecording()
-            }
-            if !isShowing && service.overlayController.isShowing {
-                service.hideMainWindow()
-                service.overlayController.setEditingPresentation(false)
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .startPrompter)) { _ in
-            // ⌘↩ from the editor. The main window hides while the prompter runs,
-            // so this only ever starts; Esc stops from the overlay.
-            guard !showSettings, !isRunning, !isRecording, hasAnyContent else { return }
-            isTextFocused = false
+            if isRunning { stop(); return }
+            guard !isRecording, hasAnyContent else { return }
             run()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
-            // Reading hides the editor. Bring its sheet back without ending playback.
-            if service.overlayController.isShowing {
-                service.overlayController.setEditingPresentation(true)
-                NSApp.windows.first { !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
-            }
-            showSettings = true
+            selectedTab = .typography
         }
         .onReceive(NotificationCenter.default.publisher(for: .openAbout)) { _ in
             showAbout = true
@@ -765,10 +772,25 @@ Happy presenting! [wave]
     }
 
     private func run() {
-        guard hasAnyContent else { return }
-        // Resign text editor focus before hiding the window to avoid ViewBridge crashes
+        guard hasAnyContent, !recorder.isRecording else { return }
+        let uid = NotchSettings.shared.selectedMicUID
+        let input = AudioInputDevice.selected(uid, devices: AudioInputDevice.allInputDevices())
+        if recordTake || NotchSettings.shared.listeningMode != .classic {
+            guard input != nil else {
+                dropAlertTitle = "Microphone unavailable"
+                dropError = "Choose a connected microphone before starting."
+                return
+            }
+        }
+        if recordTake, let input {
+            recordTake = false
+            guard recorder.start(mic: input) else { return }
+        }
         isTextFocused = false
+        service.overlayController.speechRecognizer.sessionInputUID = recorder.captureUID
         service.onOverlayDismissed = { [self] in
+            service.overlayController.speechRecognizer.sessionInputUID = nil
+            recorder.stop()
             isRunning = false
             service.readPages.removeAll()
             NSApp.activate(ignoringOtherApps: true)
@@ -784,6 +806,7 @@ Happy presenting! [wave]
                 service.currentPageIndex = firstNonEmpty
             }
         }
+        selectedTab = .typography
         service.readCurrentPage()
         isRunning = true
     }
@@ -819,9 +842,9 @@ Happy presenting! [wave]
     }
 
     private func stop() {
+        recorder.stop()
         service.overlayController.dismiss()
         service.readPages.removeAll()
-        isRunning = false
     }
 }
 

@@ -73,18 +73,33 @@ func runPresentationTests() {
     precondition(compact.rows[1].center - compact.rows[0].center == compact.height * 0.5)
     precondition(second.rows[1].center - second.rows[0].center == second.height * 3)
     print("Presentation profiles, layout, reflow, Unicode and tracking passed")
+    let devices = [AudioInputDevice(id: 1, uid: "one", name: "USB"),
+                   AudioInputDevice(id: 2, uid: "two", name: "USB")]
+    precondition(AudioInputDevice.selected("two", devices: devices)?.id == 2)
+    precondition(AudioInputDevice.selected("missing", devices: devices) == nil)
     testExternalView()
+    // Compile only. CI must never start a real recording or request mic access.
+    var scriptError: NSDictionary?
+    let script = NSAppleScript(source: QuickTimeRecorder.source)!
+    precondition(script.compileAndReturnError(&scriptError), String(describing: scriptError))
+    print("Microphone UID selection and QuickTime script compilation passed")
 }
 
 // Render through the same hosting view used by the secondary NSPanel, without
 // opening a window, starting audio, or touching either installed app's preferences.
+private final class TestVoice: SpeechRecognizer {
+    var resumes = 0
+    override func stop() { isListening = false }
+    override func resume() { resumes += 1; isListening = true }
+}
+
 private func testExternalView() {
     _ = NSApplication.shared
     let content = OverlayContent()
     content.words = ["One", "two", "three", "four", "five", "six", "seven", "eight"]
     content.totalCharCount = content.words.joined(separator: " ").count
-    let speech = SpeechRecognizer()
-    speech.recognizedCharCount = 8
+    let speech = TestVoice()
+    speech.updateText(content.words.joined(separator: " "), preservingCharCount: 8)
     speech.playback.seek(to: 2)
     let profiles = PresentationSettings.shared
     var style = ReadingStyle.elgato
@@ -120,4 +135,25 @@ private func testExternalView() {
     precondition(!before.isNull && !after.isNull && after.width > before.width && after.midY > before.midY)
     precondition(speech.recognizedCharCount == 8 && speech.playback.wordProgress == 2)
     print("Live external view: \(before) → \(after); speech and playback positions preserved")
+    func findWheel(_ root: NSView) -> ScrollWheelNSView? {
+        if let wheel = root as? ScrollWheelNSView { return wheel }
+        return root.subviews.compactMap(findWheel).first
+    }
+    guard let wheel = findWheel(view) else { fatalError("Missing live scroll surface") }
+    wheel.onScroll?(-250)
+    wheel.onScrollEnd?()
+    precondition(speech.recognizedCharCount > 8 && speech.playback.wordProgress > 2)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    wheel.onScroll?(2000)
+    wheel.onScrollEnd?()
+    precondition(speech.recognizedCharCount == 0 && speech.playback.wordProgress == 0)
+    precondition(!speech.isListening && !speech.isStarting)
+    speech.isListening = true
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    wheel.onScroll?(-210)
+    wheel.onScroll?(-90)
+    precondition(!speech.isListening && speech.resumes == 0)
+    wheel.onScrollEnd?()
+    precondition(speech.isListening && speech.resumes == 1 && speech.recognizedCharCount > 0)
+    print("Scroll forward/backward, paused seek and automatic tracking resume passed")
 }

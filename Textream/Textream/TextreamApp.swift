@@ -116,6 +116,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        QuickTimeRecorder.shared.stop()
         // Release the local model while the process is still fully alive: the
         // native Metal backend asserts if its device tears down during static
         // destruction while a model is still loaded (upstream ggml constraint).
@@ -191,7 +192,9 @@ struct TextreamApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("Open File or Presentation…") {
-                    TextreamService.shared.openFile()
+                    if !TextreamService.shared.overlayController.isShowing {
+                        TextreamService.shared.openFile()
+                    }
                 }
                 .keyboardShortcut("o", modifiers: .command)
 
@@ -209,7 +212,7 @@ struct TextreamApp: App {
 
                 Divider()
 
-                Button("Start Prompter") {
+                Button("Start or Stop Prompter") {
                     NotificationCenter.default.post(name: .startPrompter, object: nil)
                 }
                 .keyboardShortcut(.return, modifiers: .command)

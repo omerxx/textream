@@ -70,7 +70,10 @@ class NotchOverlayController: NSObject {
     private var escMonitor: Any?
     private var keepAwakeActivity: NSObjectProtocol?
 
-    func show(text: String, hasNextPage: Bool = false, onComplete: (() -> Void)? = nil) {
+    private var externalOnly = false
+
+    func show(text: String, hasNextPage: Bool = false, externalOnly: Bool = false,
+              onComplete: (() -> Void)? = nil) {
         self.onComplete = onComplete
         self.onNextPage = {
             TextreamService.shared.advanceToNextPage()
@@ -89,7 +92,22 @@ class NotchOverlayController: NSObject {
         overlayContent.hasNextPage = hasNextPage
 
         let settings = NotchSettings.shared
+        self.externalOnly = externalOnly
+        if externalOnly {
+            installKeyMonitor()
+        } else {
+            showLocalPanel(settings)
+        }
 
+        updateKeepAwakeActivity(enabled: settings.keepScreenAwake)
+
+        // Word tracking & silence-paused need the microphone; classic does not
+        if settings.listeningMode != .classic {
+            speechRecognizer.start(with: text)
+        }
+    }
+
+    private func showLocalPanel(_ settings: NotchSettings) {
         let screen: NSScreen
         switch settings.notchDisplayMode {
         case .followMouse:
@@ -125,13 +143,6 @@ class NotchOverlayController: NSObject {
         // Show floating stop button only in follow-cursor mode (panel ignores mouse events)
         if settings.overlayMode == .floating && settings.followCursorWhenUndocked {
             showStopButton(on: screen)
-        }
-
-        updateKeepAwakeActivity(enabled: settings.keepScreenAwake)
-
-        // Word tracking & silence-paused need the microphone; classic does not
-        if settings.listeningMode != .classic {
-            speechRecognizer.start(with: text)
         }
     }
 
@@ -426,6 +437,7 @@ class NotchOverlayController: NSObject {
             self.cancellables.removeAll()
             self.panel?.orderOut(nil)
             self.panel = nil
+            self.externalOnly = false
             self.frameTracker = nil
             self.endKeepAwakeActivity()
             self.speechRecognizer.shouldDismiss = false
@@ -495,6 +507,7 @@ class NotchOverlayController: NSObject {
         speechRecognizer.forceStop()
         speechRecognizer.recognizedCharCount = 0
         panel?.orderOut(nil)
+        externalOnly = false
         panel = nil
         frameTracker = nil
         endKeepAwakeActivity()
@@ -533,6 +546,7 @@ class NotchOverlayController: NSObject {
                         self.cancellables.removeAll()
                         self.panel?.orderOut(nil)
                         self.panel = nil
+                        self.externalOnly = false
                         self.frameTracker = nil
                         self.endKeepAwakeActivity()
                         self.speechRecognizer.shouldDismiss = false
@@ -569,16 +583,7 @@ class NotchOverlayController: NSObject {
         }
     }
 
-    var isShowing: Bool {
-        panel != nil
-    }
-
-    // Keep the settings sheet accessible even on a single fullscreen display.
-    // Only the primary panel changes level; external output keeps presenting.
-    func setEditingPresentation(_ editing: Bool) {
-        panel?.level = editing ? .normal : .screenSaver
-        if !editing { panel?.makeKey() }
-    }
+    var isShowing: Bool { panel != nil || externalOnly }
 
     // MARK: - Floating Stop Button
 
@@ -987,6 +992,7 @@ struct NotchOverlayView: View {
                 cueColor: NotchSettings.shared.cueColorPreset.color,
                 cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                 cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
+                voice: speechRecognizer,
                 onWordTap: { charOffset in
                     if listeningMode == .wordTracking {
                         speechRecognizer.jumpTo(charOffset: charOffset)
@@ -1516,6 +1522,7 @@ struct FloatingOverlayView: View {
                 cueColor: NotchSettings.shared.cueColorPreset.color,
                 cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                 cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
+                voice: speechRecognizer,
                 onWordTap: { charOffset in
                     if listeningMode == .wordTracking {
                         speechRecognizer.jumpTo(charOffset: charOffset)

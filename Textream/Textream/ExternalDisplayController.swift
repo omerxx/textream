@@ -36,7 +36,8 @@ class ExternalDisplayController {
         words: [String],
         totalCharCount: Int,
         paragraphBreakBeforeWordIndices: Set<Int> = [],
-        hasNextPage: Bool = false
+        hasNextPage: Bool = false,
+        primary: Bool = false
     ) {
         let settings = NotchSettings.shared
         guard settings.externalDisplayMode != .off else { return }
@@ -56,7 +57,7 @@ class ExternalDisplayController {
             content: overlayContent,
             speechRecognizer: speechRecognizer,
             mirrorAxis: mirrorAxis,
-            handlesAutoNextPage: false
+            handlesAutoNextPage: primary
         )
 
         let hostingView = NSHostingView(rootView: content)
@@ -207,7 +208,7 @@ struct ExternalDisplayView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if NotchSettings.shared.showElapsedTime {
+            if presentation != .external && NotchSettings.shared.showElapsedTime {
                 ElapsedTimeView(fontSize: 24)
                     .padding(.top, 20)
                     .padding(.trailing, 40)
@@ -219,6 +220,9 @@ struct ExternalDisplayView: View {
             if done {
                 if listeningMode == .wordTracking {
                     speechRecognizer.stop()
+                }
+                if handlesAutoNextPage && !hasNextPage && presentation == .external && listeningMode == .wordTracking {
+                    speechRecognizer.shouldDismiss = true
                 }
                 if handlesAutoNextPage && hasNextPage && NotchSettings.shared.autoNextPage {
                     startCountdown()
@@ -260,6 +264,7 @@ struct ExternalDisplayView: View {
                     cueColor: NotchSettings.shared.cueColorPreset.color,
                     cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                     cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
+                    voice: speechRecognizer,
                     onWordTap: { charOffset in
                         if listeningMode == .wordTracking {
                             speechRecognizer.jumpTo(charOffset: charOffset)
@@ -278,7 +283,7 @@ struct ExternalDisplayView: View {
                     smoothWordProgress: timerWordProgress,
                     isListening: isEffectivelyListening,
                     navigationRevision: speechRecognizer.playback.positionRevision,
-                    handlesNavigation: { !handlesAutoNextPage || !TextreamService.shared.externalDisplayController.isShowing },
+                    handlesNavigation: { presentation == .external || !TextreamService.shared.externalDisplayController.isShowing },
                     paragraphBreakBeforeWordIndices: content.paragraphBreakBeforeWordIndices
                 )
                 .id(content.currentPageIndex)
@@ -327,8 +332,8 @@ struct ExternalDisplayView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 10)
                 .background(.black.opacity(0.8))
-                .opacity(showControls ? 1 : 0)
-                .allowsHitTesting(showControls)
+                .opacity(presentation == .fullscreen && showControls ? 1 : 0)
+                .allowsHitTesting(presentation == .fullscreen && showControls)
             }
             .onContinuousHover { phase in
                 switch phase {

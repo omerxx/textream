@@ -24,7 +24,7 @@
 ## Elgato Prompter
 
 - Use the Prompter as an extended display in [Display mode](https://www.elgato.com/us/en/p/prompter).
-  In Custom, press **⌘, → External → Teleprompter → Target Display → Elgato Prom.**
+  In the right inspector, choose **External → Teleprompter → Target Display → Elgato Prom.**
   Choose Mirror only if the text is backwards. This dedicated DisplayLink output
   is capturable: **do not share or record that display**. The overlay privacy
   toggle is separate. If using a dragged floating overlay instead, uncheck
@@ -34,9 +34,20 @@
   position 40% from the top, white on black. Select the corresponding profile
   instead for Fullscreen, Floating or Notch. Changing the profile being edited
   does not switch the output device. Set routing before starting.
-- Start reading with **⌘Return**. To edit live, activate Textream Custom and
-  press **⌘,**. Done returns to reading. Hover at the bottom edge of external
-  or fullscreen output for transport controls. Use the Teleprompter tab to hide the clock.
+- Choose the microphone above the editor. Refresh the list after plugging in a new
+  device. Outside a QuickTime take you can switch mics during tracking. This
+  restarts audio capture at the current word, not the beginning of the script.
+- **⌘Return** starts or stops. The Mac keeps the editor and inspector visible.
+  A live monitor above the editor contains pause/resume and navigation controls.
+  With External active, the Elgato shows the script without a second Mac overlay.
+  Script edits in the editor are for the next take.
+- Scroll the **live monitor** or the **Elgato text** to move through a page.
+  Voice tracking pauses during the scroll and resumes at the nearest line
+  after a short idle interval. A paused session stays paused. Click a word for
+  a more precise jump. Scrolling the editor or inspector does not seek.
+- Press **⌘,** for Typography & Layout. Font size and side margins stay above
+  the scrolling controls. For unequal margins turn on **Set each margin separately**.
+  Changes to the active output apply during a recording.
 - Sliders update live. Type a value and commit with Return or Tab for precision,
   including sizes above 250 pt. Pick a font with the desired weight installed;
   macOS may substitute a face. Width 0 means no additional limit. Source line
@@ -49,6 +60,19 @@
   named snapshot. Reset restores that mode; Reset All restores all profiles
   but keeps saved snapshots. The factory preset is always recoverable.
 - These controls are for native Mac outputs, not browser/Director clients or iOS.
+
+## Optional QuickTime audio
+
+Enable **Record this take in QuickTime** before pressing Play. The option
+resets each take. Allow macOS Automation for Textream Custom to control
+QuickTime Player and microphone access for both apps. QuickTime must expose
+the selected microphone's device ID; failure to match stops setup rather
+than silently recording a different microphone. System Default is resolved
+at the start. The input is locked while QuickTime is recording.
+Stopping the prompter or quitting stops the owned recording; **Stop audio**
+can stop it earlier. Pausing the prompter or scrolling does not pause QuickTime.
+Save the unsaved document in QuickTime. If automation fails, check the recording
+window directly. No scripting of other open documents is required.
 
 ## Build and maintain
 
@@ -96,4 +120,4 @@ external and fullscreen. The compact views used NotchSettings font presets.
 ReadingStyle now separates the four modes. PromptLayout measures each output
 independently and maps layout fragments back to the original speech offsets.
 MarqueeTextView uses this geometry for display, navigation and timed scrolling.
-SpeechRecognizer, SpeechTextAlignment and the speech engines remain upstream.
+SpeechRecognizer adds input routing checks only; speech matching and recognition engines remain upstream.

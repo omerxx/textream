@@ -100,6 +100,7 @@ struct AudioInputDevice: Identifiable, Hashable {
 @Observable
 class SpeechRecognizer {
     let playback = PrompterPlayback()
+    var sessionInputUID: String?
     var recognizedCharCount: Int = 0
     var isListening: Bool = false
     var isStarting: Bool = false
@@ -489,25 +490,24 @@ class SpeechRecognizer {
         suppressConfigChange = false
 
         // Set selected microphone if configured
-        let micUID = NotchSettings.shared.selectedMicUID
-        if !micUID.isEmpty, let deviceID = AudioInputDevice.deviceID(forUID: micUID) {
-            // Suppress config-change observer during our own device switch
-            suppressConfigChange = true
-            let inputUnit = audioEngine.inputNode.audioUnit
-            if let audioUnit = inputUnit {
-                var devID = deviceID
-                AudioUnitSetProperty(
-                    audioUnit,
-                    kAudioOutputUnitProperty_CurrentDevice,
-                    kAudioUnitScope_Global,
-                    0,
-                    &devID,
-                    UInt32(MemoryLayout<AudioDeviceID>.size)
-                )
-                // Re-initialize audio unit so it picks up the new device's format
-                AudioUnitUninitialize(audioUnit)
-                AudioUnitInitialize(audioUnit)
+        let micUID = sessionInputUID ?? NotchSettings.shared.selectedMicUID
+        if !micUID.isEmpty {
+            guard let deviceID = AudioInputDevice.deviceID(forUID: micUID),
+                  let audioUnit = audioEngine.inputNode.audioUnit else {
+                failListening("Selected microphone is unavailable. Choose another input.")
+                return
             }
+            suppressConfigChange = true
+            var devID = deviceID
+            let status = AudioUnitSetProperty(audioUnit, kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global, 0, &devID, UInt32(MemoryLayout<AudioDeviceID>.size))
+            guard status == noErr else {
+                suppressConfigChange = false
+                failListening("Could not select the microphone (Core Audio \(status)).")
+                return
+            }
+            AudioUnitUninitialize(audioUnit)
+            AudioUnitInitialize(audioUnit)
             // Allow config changes again after a settle period
             let expectedSessionGeneration = sessionGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in

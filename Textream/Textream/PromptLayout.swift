@@ -109,6 +109,11 @@ struct PromptLayout {
         return y + (next - y) * (progress - Double(index))
     }
 
+    func firstWord(near y: CGFloat) -> Int? {
+        let closest = rows.min { abs($0.center - y) < abs($1.center - y) }
+        return closest?.runs.first?.index
+    }
+
     func progress(at y: CGFloat) -> Double {
         guard let upper = tokens.indices.first(where: { (positions[$0] ?? 0) >= y }) else {
             return Double(max(0, tokens.count - 1))

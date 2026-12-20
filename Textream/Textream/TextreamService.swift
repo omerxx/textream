@@ -39,14 +39,15 @@ class TextreamService: NSObject, ObservableObject {
         return pages[currentPageIndex]
     }
 
-    func readText(_ text: String) {
+    func readText(_ text: String, keepWorkspace: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        launchedExternally = true
-        hideMainWindow()
-
-        overlayController.show(text: trimmed, hasNextPage: hasNextPage) { [weak self] in
+        launchedExternally = !keepWorkspace
+        if !keepWorkspace { hideMainWindow() }
+        let externalOnly = keepWorkspace && NotchSettings.shared.externalDisplayMode != .off
+            && externalDisplayController.targetScreen() != nil
+        overlayController.show(text: trimmed, hasNextPage: hasNextPage, externalOnly: externalOnly) { [weak self] in
             self?.externalDisplayController.dismiss()
             self?.browserServer.hideContent()
             self?.onOverlayDismissed?()
@@ -62,7 +63,8 @@ class TextreamService: NSObject, ObservableObject {
             words: words,
             totalCharCount: totalCharCount,
             paragraphBreakBeforeWordIndices: paragraphBreaks,
-            hasNextPage: hasNextPage
+            hasNextPage: hasNextPage,
+            primary: externalOnly
         )
 
         if browserServer.isRunning {
@@ -79,7 +81,7 @@ class TextreamService: NSObject, ObservableObject {
         let trimmed = currentPageText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         readPages.insert(currentPageIndex)
-        readText(trimmed)
+        readText(trimmed, keepWorkspace: true)
     }
 
     func advanceToNextPage() {

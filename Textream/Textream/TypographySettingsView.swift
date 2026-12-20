@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct TypographySettingsView: View {
+    let running: Bool
     @State private var mode = Presentation.external
     @State private var name = ""
     private let profiles = PresentationSettings.shared
@@ -29,6 +30,13 @@ struct TypographySettingsView: View {
             .labelsHidden()
             .onChange(of: mode) { name = "" }
 
+            number("Font size", \.size, 12...250, "pt", extend: true)
+            if style.independent {
+                number("Left margin", \.left, 0...45, "%")
+                number("Right margin", \.right, 0...45, "%")
+            } else {
+                number("Side margins", \.horizontal, 0...45, "%")
+            }
             preview
             presets
             Divider()
@@ -46,6 +54,18 @@ struct TypographySettingsView: View {
             .id(mode)
         }
         .padding(14)
+        .onChange(of: running, initial: true) { _, active in
+            guard active else { return }
+            if TextreamService.shared.externalDisplayController.isShowing {
+                mode = .external
+            } else {
+                switch NotchSettings.shared.overlayMode {
+                case .pinned: mode = .pinned
+                case .floating: mode = .floating
+                case .fullscreen: mode = .fullscreen
+                }
+            }
+        }
     }
 
     private var previewSize: CGSize {
@@ -117,7 +137,6 @@ struct TypographySettingsView: View {
                     ForEach(ScriptWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
             }
-            number("Size", \.size, 12...250, "pt", extend: true)
             number("Letter spacing", \.letters, -5...30, "pt")
             number("Word spacing", \.words, -5...100, "pt")
             number("Line spacing", \.line, 0.5...3, "×")
@@ -143,12 +162,9 @@ struct TypographySettingsView: View {
             style = value
         }))
         if style.independent {
-            number("Left", \.left, 0...45, "%")
-            number("Right", \.right, 0...45, "%")
             number("Top", \.top, 0...45, "%")
             number("Bottom", \.bottom, 0...45, "%")
         } else {
-            number("Horizontal", \.horizontal, 0...45, "%")
             number("Vertical", \.vertical, 0...45, "%")
         }
         number("Reading position", \.position, 0...100, "%")

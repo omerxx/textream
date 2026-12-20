@@ -124,6 +124,7 @@ struct SpeechScrollView: View {
     var cueColor: Color = .white
     var cueUnreadOpacity: Double = 0.2
     var cueReadOpacity: Double = 0.5
+    var voice: SpeechRecognizer?
     var onWordTap: ((Int) -> Void)?
     var onManualScroll: ((Bool, Double) -> Void)?
     var smoothScroll = false
@@ -134,6 +135,7 @@ struct SpeechScrollView: View {
     var paragraphBreakBeforeWordIndices: Set<Int> = []
     @State private var cache = PromptLayoutCache()
     @State private var manualProgress: Double?
+    @State private var resumeTracking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -148,7 +150,10 @@ struct SpeechScrollView: View {
                 .clipped()
                 .position(x: column.midX, y: column.midY)
         }
-        .onChange(of: navigationRevision) { manualProgress = nil }
+        .onChange(of: navigationRevision) {
+            manualProgress = nil
+            resumeIfNeeded()
+        }
         .onChange(of: words) { manualProgress = nil }
         .onChange(of: isListening) { if isListening { manualProgress = nil } }
     }
@@ -203,16 +208,36 @@ struct SpeechScrollView: View {
         }
     }
 
+    private func resumeIfNeeded() {
+        if resumeTracking {
+            resumeTracking = false
+            voice?.resume()
+        }
+    }
+
     private func scrollWheel(_ layout: PromptLayout, tracked: CGFloat) -> some View {
         ScrollWheelView(onScroll: { delta in
-            guard smoothScroll ? isListening : !isListening else { return }
-            if smoothScroll && manualProgress == nil { onManualScroll?(true, 0) }
+            guard !layout.rows.isEmpty else { return }
+            if manualProgress == nil {
+                if smoothScroll {
+                    onManualScroll?(true, 0)
+                } else if let voice, voice.isListening || voice.isStarting {
+                    resumeTracking = true
+                    voice.stop()
+                }
+            }
             let current = manualProgress.map(layout.timedCenter) ?? tracked
             manualProgress = layout.progress(at: current - delta)
         }, onScrollEnd: {
-            if smoothScroll, let progress = manualProgress {
-                manualProgress = nil
+            guard let progress = manualProgress else { return }
+            manualProgress = nil
+            if smoothScroll {
                 onManualScroll?(false, progress)
+            } else {
+                if let index = layout.firstWord(near: layout.timedCenter(progress)) {
+                    onWordTap?(layout.tokens[index].start)
+                }
+                resumeIfNeeded()
             }
         })
     }
@@ -332,34 +357,32 @@ class ScrollWheelNSView: NSView {
     var onScroll: ((CGFloat) -> Void)?
     var onScrollEnd: (() -> Void)?
     private var scrollMonitor: Any?
+    private var endTimer: Timer?
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
+        endTimer?.invalidate()
+        endTimer = nil
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil && scrollMonitor == nil {
-            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window else { return event }
-                // Only handle if event is in our window
-                if event.window == window {
-                    let delta = event.scrollingDeltaY
-                    let scaled = event.hasPreciseScrollingDeltas ? delta : delta * 10
-                    self.onScroll?(scaled)
-
-                    if event.phase == .ended || event.momentumPhase == .ended ||
-                        (event.phase.isEmpty && event.momentumPhase.isEmpty) {
-                        self.onScrollEnd?()
-                    }
-                }
-                return event
+        guard window != nil, scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, let window = self.window, event.window == window,
+                  self.visibleRect.contains(self.convert(event.locationInWindow, from: nil)),
+                  event.scrollingDeltaY != 0 else { return event }
+            self.onScroll?(event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 20))
+            // Physical wheels often lack gesture phases. Coalesce a whole
+            // burst (including trackpad momentum) into a single recognition seek.
+            self.endTimer?.invalidate()
+            self.endTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
+                DispatchQueue.main.async { self?.onScrollEnd?() }
             }
+            return nil
         }
-    }
-
-    override func removeFromSuperview() {
-        if let monitor = scrollMonitor {
-            NSEvent.removeMonitor(monitor)
-            scrollMonitor = nil
-        }
-        super.removeFromSuperview()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

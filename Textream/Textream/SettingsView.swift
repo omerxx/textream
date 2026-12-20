@@ -11,332 +11,6 @@ import Speech
 import Combine
 import CoreImage.CIFilterBuiltins
 
-// MARK: - Preview Panel Controller
-
-class NotchPreviewController {
-    private var panel: NSPanel?
-    private var hostingView: NSHostingView<NotchPreviewContent>?
-    private var originalFrame: NSRect?
-    private var cursorTimer: AnyCancellable?
-    private var trackingSettings: NotchSettings?
-
-    func show(settings: NotchSettings) {
-        // If panel already exists, just re-show it
-        if let panel {
-            panel.orderFront(nil)
-            return
-        }
-
-        guard let screen = NSScreen.main else { return }
-        let screenFrame = screen.frame
-        let visibleFrame = screen.visibleFrame
-        let menuBarHeight = screenFrame.maxY - visibleFrame.maxY
-
-        let maxWidth = NotchSettings.maxWidth
-        let maxHeight = menuBarHeight + NotchSettings.maxHeight + 40
-
-        let xPosition = screenFrame.midX - maxWidth / 2
-        let yPosition = screenFrame.maxY - maxHeight
-
-        let content = NotchPreviewContent(settings: settings, menuBarHeight: menuBarHeight)
-        let hostingView = NSHostingView(rootView: content)
-        self.hostingView = hostingView
-
-        let panel = NSPanel(
-            contentRect: NSRect(x: xPosition, y: yPosition, width: maxWidth, height: maxHeight),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .statusBar
-        panel.ignoresMouseEvents = true
-        panel.contentView = hostingView
-        panel.orderFront(nil)
-        self.panel = panel
-    }
-
-    func hide() {
-        panel?.orderOut(nil)
-    }
-
-    func dismiss() {
-        stopCursorTracking()
-        panel?.orderOut(nil)
-        panel = nil
-        hostingView = nil
-        originalFrame = nil
-    }
-
-    var isAtCursor: Bool { originalFrame != nil }
-
-    func animateToCursor(settings: NotchSettings) {
-        guard let panel else { return }
-        if originalFrame == nil {
-            originalFrame = panel.frame
-        }
-        trackingSettings = settings
-
-        // Animate to cursor, then start continuous tracking
-        let target = cursorFrame(for: panel, settings: settings)
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.5
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(target, display: true)
-        }, completionHandler: { [weak self] in
-            self?.startCursorTracking()
-        })
-    }
-
-    func animateFromCursor() {
-        stopCursorTracking()
-        guard let panel, let originalFrame else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.5
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(originalFrame, display: true)
-        }
-        self.originalFrame = nil
-        self.trackingSettings = nil
-    }
-
-    private func cursorFrame(for panel: NSPanel, settings: NotchSettings) -> NSRect {
-        let mouse = NSEvent.mouseLocation
-        let cursorOffset: CGFloat = 8
-        let screenEdgeMargin: CGFloat = 5
-        let floatingTopPadding: CGFloat = 14
-        let floatingVerticalOffset: CGFloat = 60
-        let maxWidth = panel.frame.width
-        let notchWidth = settings.notchWidth
-        let panelHeight = panel.frame.height
-        let visibleHeight = floatingTopPadding + settings.textAreaHeight
-        let horizontalInset = (maxWidth - notchWidth) / 2
-
-        var visibleLeft = mouse.x + cursorOffset
-        var visibleBottom = mouse.y - visibleHeight
-
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
-            ?? panel.screen
-            ?? NSScreen.main {
-            let screenFrame = screen.frame
-            let minimumVisibleLeft = screenFrame.minX + screenEdgeMargin
-            let maximumVisibleLeft = max(
-                minimumVisibleLeft,
-                screenFrame.maxX - notchWidth - screenEdgeMargin
-            )
-            visibleLeft = min(max(visibleLeft, minimumVisibleLeft), maximumVisibleLeft)
-            visibleBottom = max(visibleBottom, screenFrame.minY + screenEdgeMargin)
-        }
-
-        let panelX = visibleLeft - horizontalInset
-        let panelY = visibleBottom - (panelHeight - floatingVerticalOffset - visibleHeight)
-        return NSRect(x: panelX, y: panelY, width: maxWidth, height: panelHeight)
-    }
-
-    private func startCursorTracking() {
-        cursorTimer?.cancel()
-        cursorTimer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.updatePreviewPosition()
-            }
-    }
-
-    private func stopCursorTracking() {
-        cursorTimer?.cancel()
-        cursorTimer = nil
-    }
-
-    private func updatePreviewPosition() {
-        guard let panel, let settings = trackingSettings else { return }
-        let target = cursorFrame(for: panel, settings: settings)
-        panel.setFrame(target, display: false)
-    }
-}
-
-struct NotchPreviewContent: View {
-    @Bindable var settings: NotchSettings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let menuBarHeight: CGFloat
-
-    private static let previewText = """
-    Good morning, and thank you for being here. [smile]
-
-    Today I want to share a simple idea: clear communication begins when we slow down and connect with one person at a time. The words matter, but the space between them matters too. [pause]
-
-    Take a breath, look into the camera, and let each sentence land. [look at camera] When we speak with calm and purpose, even a complex message becomes easier to understand.
-
-    So keep your pace steady, trust the story, and bring the message home. Thank you for listening. [nod]
-    """
-    private static let previewWords = splitTextIntoWords(previewText)
-    private static let paragraphBreaks = paragraphBreakWordIndices(in: previewText)
-    private static let wordTrackingAnchorWordIndex = 18
-    private static let highlightedCount = previewWords
-        .prefix(wordTrackingAnchorWordIndex)
-        .reduce(0) { $0 + $1.count + 1 }
-
-    @State private var previewWordProgress = 0.0
-    @State private var previewCycle = 0
-    private let scrollTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
-
-    // Phase 1: corners flatten (0=concave, 1=squared)
-    @State private var cornerPhase: CGFloat = 0
-    // Phase 2: detach from top (0=stuck to top, 1=moved down + rounded)
-    @State private var offsetPhase: CGFloat = 0
-
-    private var readingPreviewLayoutIdentity: String {
-        [
-            settings.listeningMode.rawValue,
-            settings.showParagraphDividers ? "dividers" : "continuous"
-        ].joined(separator: "|")
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let topPadding = menuBarHeight * (1 - offsetPhase) + 14 * offsetPhase
-            let contentHeight = topPadding + settings.textAreaHeight
-            let currentWidth = settings.notchWidth
-            let yOffset = 60 * offsetPhase
-            let isPinned = settings.overlayMode == .pinned
-            // Match the compact live notch's text viewport. Its bottom controls
-            // and resize handle consume 24 + 8 + 2 + 10 points even though the
-            // settings preview deliberately leaves that chrome invisible.
-            let pinnedBottomChromeHeight: CGFloat = isPinned ? 44 : 0
-            let outerHorizontalPadding: CGFloat = isPinned ? 16 : 20
-            let style = PresentationSettings.shared[isPinned ? .pinned : .floating]
-
-            ZStack(alignment: .top) {
-                // Shape: concave corners flatten via cornerPhase, then cross-fade to rounded via offsetPhase
-                let isTransparent = settings.overlayTransparency && settings.overlayMode == .pinned
-                Group {
-                    if isTransparent {
-                        ZStack {
-                            NotchBlurView()
-                            DynamicIslandShape(
-                                topInset: 16 * (1 - cornerPhase),
-                                bottomRadius: 18
-                            )
-                            .fill(style.background.color.opacity(1.0 - settings.overlayTransparencyOpacity))
-                        }
-                        .clipShape(DynamicIslandShape(
-                            topInset: 16 * (1 - cornerPhase),
-                            bottomRadius: 18
-                        ))
-                    } else {
-                        DynamicIslandShape(
-                            topInset: 16 * (1 - cornerPhase),
-                            bottomRadius: 18
-                        )
-                        .fill(style.background.color)
-                    }
-                }
-                .opacity(Double(1 - offsetPhase))
-                .frame(width: currentWidth, height: contentHeight)
-
-                Group {
-                    if settings.floatingGlassEffect {
-                        ZStack {
-                            GlassEffectView()
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(style.background.color.opacity(settings.glassOpacity))
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                    } else {
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(style.background.color)
-                    }
-                }
-                .opacity(Double(offsetPhase))
-                .frame(width: currentWidth, height: contentHeight)
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Spacer()
-                        if settings.showElapsedTime {
-                            ElapsedTimeView(fontSize: 11)
-                                .padding(.trailing, 12)
-                        }
-                    }
-                    .frame(height: topPadding)
-
-                    SpeechScrollView(
-                        words: Self.previewWords,
-                        highlightedCharCount: settings.listeningMode == .wordTracking
-                            ? Self.highlightedCount
-                            : Self.previewWords.count * 5,
-                        style: style,
-                        cueColor: settings.cueColorPreset.color,
-                        cueUnreadOpacity: settings.cueBrightness.unreadOpacity,
-                        cueReadOpacity: settings.cueBrightness.readOpacity,
-                        smoothScroll: settings.listeningMode != .wordTracking,
-                        smoothWordProgress: previewWordProgress,
-                        isListening: true,
-                        paragraphBreakBeforeWordIndices: Self.paragraphBreaks
-                    )
-                    .id("\(readingPreviewLayoutIdentity)|\(previewCycle)")
-
-                    Color.clear
-                        .frame(height: pinnedBottomChromeHeight)
-                }
-                .padding(.horizontal, outerHorizontalPadding)
-                .frame(width: currentWidth, height: contentHeight)
-            }
-            .frame(width: currentWidth, height: contentHeight, alignment: .top)
-            .offset(y: yOffset)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-            .animation(.easeInOut(duration: 0.15), value: settings.notchWidth)
-            .animation(.easeInOut(duration: 0.15), value: settings.textAreaHeight)
-        }
-        .onChange(of: settings.overlayMode) { _, mode in
-            if mode == .floating {
-                // Phase 1: flatten corners while at top
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    cornerPhase = 1
-                }
-                // Phase 2: move down + round corners
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        offsetPhase = 1
-                    }
-                }
-            } else {
-                // Reverse Phase 1: move back up to top
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                    offsetPhase = 0
-                }
-                // Reverse Phase 2: restore concave corners
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        cornerPhase = 0
-                    }
-                }
-            }
-        }
-        .onAppear {
-            let isFloating = settings.overlayMode == .floating
-            cornerPhase = isFloating ? 1 : 0
-            offsetPhase = isFloating ? 1 : 0
-        }
-        .onReceive(scrollTimer) { _ in
-            guard settings.listeningMode != .wordTracking else { return }
-            let wordCount = Double(Self.previewWords.count)
-            let nextProgress = previewWordProgress + settings.scrollSpeed * 0.05
-            if nextProgress >= wordCount {
-                previewWordProgress = 0
-                previewCycle &+= 1
-            } else {
-                previewWordProgress = nextProgress
-            }
-        }
-        .onChange(of: readingPreviewLayoutIdentity) { _, _ in
-            previewWordProgress = 0
-            previewCycle &+= 1
-        }
-    }
-}
-
 // MARK: - Settings Tabs
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -375,98 +49,48 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Bindable var settings: NotchSettings
-    @Environment(\.dismiss) private var dismiss
-    @State private var previewController = NotchPreviewController()
-    @State private var selectedTab: SettingsTab = .typography
+    @Binding var selectedTab: SettingsTab
+    let running: Bool
     @State private var showResetConfirmation = false
     @State private var guidanceTestEngine: SpeechEngine?
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Sidebar
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Settings")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .textCase(.uppercase)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
-
-                ForEach(SettingsTab.allCases) { tab in
-                    Button {
-                        selectedTab = tab
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 12, weight: .medium))
-                                .frame(width: 16)
-                            Text(tab.label)
-                                .font(.system(size: 13, weight: .regular))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(selectedTab == tab ? Color.accentColor.opacity(0.15) : Color.clear)
-                        .foregroundStyle(selectedTab == tab ? Color.accentColor : .primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Settings", selection: $selectedTab) {
+                    ForEach(SettingsTab.allCases) { tab in
+                        Label(tab.label, systemImage: tab.icon).tag(tab)
                     }
-                    .buttonStyle(.plain)
                 }
-
-                Spacer()
+                .labelsHidden()
+                Button("Reset All") { showResetConfirmation = true }
+                    .disabled(running || QuickTimeRecorder.shared.isRecording)
             }
             .padding(12)
-            .frame(width: 206)
-            .frame(maxHeight: .infinity)
-            .background(Color.primary.opacity(0.04))
-
             Divider()
-
-            // Content
-            VStack(spacing: 0) {
+            Group {
                 switch selectedTab {
                 case .typography:
-                    TypographySettingsView()
+                    TypographySettingsView(running: running)
                 case .appearance:
                     appearanceTab
                 case .guidance:
-                    guidanceTab
+                    guidanceTab.disabled(running)
                 case .reading:
                     readingTab
                 case .teleprompter:
-                    teleprompterTab
+                    teleprompterTab.disabled(running)
                 case .external:
-                    externalTab
+                    externalTab.disabled(running)
                 case .browser:
                     browserTab
                 case .director:
-                    directorTab
+                    directorTab.disabled(running)
                 }
-
-                Divider()
-
-                HStack {
-                    Button("Reset All") {
-                        showResetConfirmation = true
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .controlSize(.regular)
-
-                    Spacer()
-
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                }
-                .padding(12)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(width: 740, height: 540)
+        .frame(width: 472)
         .background(.ultraThinMaterial)
         .sheet(item: $guidanceTestEngine) { engine in
             GuidanceTestSheet(engine: engine)
@@ -481,52 +105,7 @@ struct SettingsView: View {
         } message: {
             Text("This will restore all settings to their defaults.")
         }
-        .onAppear {
-            if !isPrompterActive && settings.overlayMode != .fullscreen {
-                previewController.show(settings: settings)
-                if settings.followCursorWhenUndocked && settings.overlayMode == .floating {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        previewController.animateToCursor(settings: settings)
-                    }
-                }
-            }
-        }
-        .onDisappear {
-            previewController.dismiss()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            previewController.hide()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if !isPrompterActive && settings.overlayMode != .fullscreen {
-                previewController.show(settings: settings)
-                if settings.followCursorWhenUndocked && settings.overlayMode == .floating {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        previewController.animateToCursor(settings: settings)
-                    }
-                }
-            }
-        }
-        .onChange(of: settings.followCursorWhenUndocked) { _, follow in
-            if follow && settings.overlayMode == .floating {
-                previewController.animateToCursor(settings: settings)
-            } else {
-                previewController.animateFromCursor()
-            }
-        }
-        .onChange(of: settings.overlayMode) { _, mode in
-            guard !isPrompterActive else { return }
-            if mode == .fullscreen {
-                previewController.hide()
-            } else {
-                previewController.show(settings: settings)
-                if mode == .floating && settings.followCursorWhenUndocked {
-                    previewController.animateToCursor(settings: settings)
-                } else if previewController.isAtCursor {
-                    previewController.animateFromCursor()
-                }
-            }
-        }
+
     }
 
     // MARK: - Appearance Tab
@@ -711,21 +290,6 @@ struct SettingsView: View {
                     }
                 }
 
-                if settings.listeningMode != .classic {
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Microphone")
-                            .font(.system(size: 13, weight: .medium))
-                        Picker("", selection: $settings.selectedMicUID) {
-                            Text("System Default").tag("")
-                            ForEach(availableMics) { mic in
-                                Text(mic.name).tag(mic.uid)
-                            }
-                        }
-                        .labelsHidden()
-                    }
-                }
 
                 if settings.listeningMode != .wordTracking {
                     Divider()
@@ -759,10 +323,7 @@ struct SettingsView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear { availableMics = AudioInputDevice.allInputDevices() }
     }
-
-    @State private var availableMics: [AudioInputDevice] = []
 
     private var isPrompterActive: Bool {
         let service = TextreamService.shared
