@@ -63,6 +63,14 @@ func runPresentationTests() {
     spaced.line = 3
     let second = cache.layout(words: ["a", "a"], breaks: [], width: 100, style: spaced, dividers: false)
     precondition(first.rows.count == 1 && second.rows.count == 2)
+    let long = cache.layout(words: ["uninterrupted", "reading"], breaks: [], width: 80,
+                            style: .elgato, dividers: false)
+    precondition(long.center(word: 0, offset: 9) > long.center(word: 0, offset: 0))
+    precondition(long.activeWord(at: 9) == 0 && long.activeWord(at: 14) == 1)
+    precondition(long.tokens[1].start == 14)
+    let compact = cache.layout(words: ["one", "two"], breaks: [1], width: 614,
+                               style: ReadingStyle(line: 0.5), dividers: false)
+    precondition(compact.rows[1].center - compact.rows[0].center == compact.height * 0.5)
     precondition(second.rows[1].center - second.rows[0].center == second.height * 3)
     print("Presentation profiles, layout, reflow, Unicode and tracking passed")
     testExternalView()
@@ -82,6 +90,8 @@ private func testExternalView() {
     var style = ReadingStyle.elgato
     style.active = Ink(1, 0, 0)
     profiles[.external] = style
+    // A simultaneous fullscreen output must not overwrite the external profile.
+    profiles[.fullscreen] = ReadingStyle(size: 30, position: 10)
     let view = NSHostingView(rootView: ExternalDisplayView(content: content, speechRecognizer: speech,
                                                            mirrorAxis: nil, handlesAutoNextPage: false))
     view.frame = CGRect(x: 0, y: 0, width: 1024, height: 600)
