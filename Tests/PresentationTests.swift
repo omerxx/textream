@@ -77,6 +77,11 @@ func runPresentationTests() {
                    AudioInputDevice(id: 2, uid: "two", name: "USB")]
     precondition(AudioInputDevice.selected("two", devices: devices)?.id == 2)
     precondition(AudioInputDevice.selected("missing", devices: devices) == nil)
+    precondition(QuickTimeRecorder.matches(devices[1], inputs: [2]))
+    precondition(!QuickTimeRecorder.matches(devices[1], inputs: [1]))
+    precondition(!QuickTimeRecorder.matches(devices[1], inputs: [1, 2]))
+    precondition(!QuickTimeRecorder.matches(devices[1], inputs: []))
+    precondition(!QuickTimeRecorder.matches(devices[1], inputs: nil))
     testExternalView()
     // Compile only. CI must never start a real recording or request mic access.
     var scriptError: NSDictionary?

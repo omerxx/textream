@@ -347,7 +347,7 @@ Happy presenting! [wave]
                                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                             }
                             .buttonStyle(.plain)
-                            .disabled(isRunning)
+                            .disabled(isRunning || recorder.preparing)
                             .opacity(isRunning ? 0.4 : 1)
 
                             Button {
@@ -366,7 +366,7 @@ Happy presenting! [wave]
                                     .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                             }
                             .buttonStyle(.plain)
-                            .disabled((!isRunning && !hasAnyContent) || isRecording)
+                            .disabled((!isRunning && !hasAnyContent) || isRecording || recorder.preparing)
                             .opacity((!hasAnyContent && !isRunning) || isRecording ? 0.4 : 1)
                         }
                     }
@@ -772,7 +772,11 @@ Happy presenting! [wave]
     }
 
     private func run() {
-        guard hasAnyContent, !recorder.isRecording else { return }
+        Task { @MainActor in await startSession() }
+    }
+
+    private func startSession() async {
+        guard hasAnyContent, !isRunning, !isRecording, !recorder.preparing, !recorder.isRecording else { return }
         let uid = NotchSettings.shared.selectedMicUID
         let input = AudioInputDevice.selected(uid, devices: AudioInputDevice.allInputDevices())
         if recordTake || NotchSettings.shared.listeningMode != .classic {
@@ -784,7 +788,11 @@ Happy presenting! [wave]
         }
         if recordTake, let input {
             recordTake = false
-            guard recorder.start(mic: input) else { return }
+            guard await recorder.start(mic: input) else { return }
+            guard hasAnyContent, !isRunning, !isRecording else {
+                recorder.stop()
+                return
+            }
         }
         isTextFocused = false
         service.overlayController.speechRecognizer.sessionInputUID = recorder.captureUID

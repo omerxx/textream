@@ -21,14 +21,17 @@ struct SessionControls: View {
                     }
                 }
                 .labelsHidden()
-                .disabled(dictating || recorder.isRecording)
+                .disabled(dictating || recorder.isRecording || recorder.preparing)
                 Button { devices = AudioInputDevice.allInputDevices() } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help("Refresh microphones")
             }
             HStack {
-                if recorder.isRecording {
+                if recorder.preparing {
+                    ProgressView().controlSize(.small)
+                    Text("Checking QuickTime input…")
+                } else if recorder.isRecording {
                     Label("QuickTime recording", systemImage: "record.circle.fill").foregroundStyle(.red)
                     Button("Stop audio") { recorder.stop() }
                 } else {

@@ -65,10 +65,12 @@
 
 Enable **Record this take in QuickTime** before pressing Play. The option
 resets each take. Allow macOS Automation for Textream Custom to control
-QuickTime Player and microphone access for both apps. QuickTime must expose
-the selected microphone's device ID; failure to match stops setup rather
-than silently recording a different microphone. System Default is resolved
-at the start. The input is locked while QuickTime is recording.
+QuickTime Player and microphone access for both apps. Close other active QuickTime
+recording previews first. System Default is resolved at the start. Textream
+checks QuickTime’s actual preview input via Core Audio before recording.
+If QuickTime cannot switch automatically, use the menu next to its red Record
+button to select the requested mic, then click **Check Again** in Textream.
+Do not press Record yourself. The input selector stays locked during the take.
 Stopping the prompter or quitting stops the owned recording; **Stop audio**
 can stop it earlier. Pausing the prompter or scrolling does not pause QuickTime.
 Save the unsaved document in QuickTime. If automation fails, check the recording
