@@ -79,7 +79,9 @@ window directly. No scripting of other open documents is required.
 ## Build and maintain
 
 The [workflow](.github/workflows/release.yml) runs on pushes to main or
-`gh workflow run release.yml --ref main -R omerxx/textream`. A **new** tag
+`gh workflow run release.yml --ref main -R omerxx/textream`. Add
+`-f runner=macos-15` for the alternate Apple Silicon pool with Xcode 26.3
+if macOS 26 runners are unavailable. A **new** tag
 matching `vX.Y.Z` on a tested custom commit builds that tag and publishes
 both packages and their checksums. Never reuse upstream version tags.
 The marketing version comes from the project or tag, the build number from

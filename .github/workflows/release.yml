@@ -1,6 +1,12 @@
 name: Textream Custom
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Apple Silicon runner (use macos-15 if the macos-26 pool is busy)
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
   push:
     branches: [main]
     tags: ['v*']
@@ -10,10 +16,10 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode_26.5.app/Contents/Developer' }}
       HAS_CERT: ${{ secrets.DEVELOPER_ID_P12_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
