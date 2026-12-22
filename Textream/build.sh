@@ -44,7 +44,7 @@ validate() {
   [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$VERSION" ]]
   [[ $(plutil -extract CFBundleVersion raw "$plist") == "$NUMBER" ]]
   [[ $(plutil -extract CustomCommit raw "$plist") == "$SHA" ]]
-  for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSAppleEventsUsageDescription; do
+  for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
     [[ -n $(plutil -extract "$key" raw "$plist") ]]
   done
   [[ -x "$exe" && $(lipo -archs "$exe") == arm64 ]]

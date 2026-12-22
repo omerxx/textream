@@ -479,9 +479,8 @@ class NotchSettings {
         didSet { UserDefaults.standard.set(showLastSpokenWords, forKey: "showLastSpokenWords") }
     }
 
-    var selectedMicUID: String {
-        didSet { UserDefaults.standard.set(selectedMicUID, forKey: "selectedMicUID") }
-    }
+    // An explicit override lasts one take. Resolve the system input again on Play.
+    var selectedMicUID = ""
 
     var autoNextPage: Bool {
         didSet { UserDefaults.standard.set(autoNextPage, forKey: "autoNextPage") }
@@ -570,7 +569,6 @@ class NotchSettings {
         self.readingPosition = ReadingPosition(rawValue: UserDefaults.standard.string(forKey: "readingPosition") ?? "") ?? .centered
         self.showParagraphDividers = UserDefaults.standard.object(forKey: "showParagraphDividers") as? Bool ?? false
         self.showLastSpokenWords = UserDefaults.standard.object(forKey: "showLastSpokenWords") as? Bool ?? true
-        self.selectedMicUID = UserDefaults.standard.string(forKey: "selectedMicUID") ?? ""
         self.autoNextPage = UserDefaults.standard.object(forKey: "autoNextPage") as? Bool ?? false
         let savedDelay = UserDefaults.standard.integer(forKey: "autoNextPageDelay")
         self.autoNextPageDelay = [0, 1, 3, 5].contains(savedDelay)

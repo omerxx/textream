@@ -64,7 +64,7 @@ struct SettingsView: View {
                 }
                 .labelsHidden()
                 Button("Reset All") { showResetConfirmation = true }
-                    .disabled(running || QuickTimeRecorder.shared.isRecording)
+                    .disabled(running || TakeRecorder.shared.busy)
             }
             .padding(12)
             Divider()

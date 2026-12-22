@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 func runPresentationTests() {
@@ -77,17 +78,86 @@ func runPresentationTests() {
                    AudioInputDevice(id: 2, uid: "two", name: "USB")]
     precondition(AudioInputDevice.selected("two", devices: devices)?.id == 2)
     precondition(AudioInputDevice.selected("missing", devices: devices) == nil)
-    precondition(QuickTimeRecorder.matches(devices[1], inputs: [2]))
-    precondition(!QuickTimeRecorder.matches(devices[1], inputs: [1]))
-    precondition(!QuickTimeRecorder.matches(devices[1], inputs: [1, 2]))
-    precondition(!QuickTimeRecorder.matches(devices[1], inputs: []))
-    precondition(!QuickTimeRecorder.matches(devices[1], inputs: nil))
     testExternalView()
-    // Compile only. CI must never start a real recording or request mic access.
-    var scriptError: NSDictionary?
-    let script = NSAppleScript(source: QuickTimeRecorder.source)!
-    precondition(script.compileAndReturnError(&scriptError), String(describing: scriptError))
-    print("Microphone UID selection and QuickTime script compilation passed")
+    testRetakes()
+    try! testTakeFile()
+}
+
+private func testRetakes() {
+    let voice = SpeechRecognizer()
+    let script = "Start [pause here] with custom settings then deploy the server before showing the logs"
+    let intro = "Start with custom settings then deploy the server"
+    voice.updateText(script, preservingCharCount: 0)
+    voice.matchCharacters(spoken: intro)
+    let original = voice.recognizedCharCount
+    precondition(original == script.range(of: "before").map { script.distance(from: script.startIndex, to: $0.lowerBound) })
+    voice.matchCharacters(spoken: intro + " custom")
+    precondition(voice.recognizedCharCount >= original)
+    let repeatText = intro + " CUSTOM settings!"
+    voice.matchCharacters(spoken: repeatText)
+    let rewind = "Start [pause here] with custom settings ".count
+    precondition(voice.recognizedCharCount == rewind)
+    // Duplicate partials, punctuation revisions and old transcript cannot
+    // resurrect the first take. Continue without restarting recognition.
+    voice.matchCharacters(spoken: repeatText)
+    voice.matchCharacters(spoken: intro + " custom settings")
+    precondition(voice.recognizedCharCount == rewind)
+    voice.matchCharacters(spoken: repeatText + " then deploy")
+    precondition(voice.recognizedCharCount == rewind + "then deploy ".count)
+    voice.matchCharacters(spoken: repeatText + " then deploy start with custom")
+    precondition(voice.recognizedCharCount == "Start [pause here] with custom ".count)
+
+    let page = (0..<130).map { "word\($0)" }
+    let end = page.joined(separator: " ").count
+    var history = RetakeMatcher(words: page)
+    precondition(history.process("word27 word28 word29", current: end).rewind == nil)
+    precondition(history.process("word30 word31 word32", current: end).rewind ==
+                 page.prefix(33).joined(separator: " ").count + 1)
+    let repeated = "repeat this phrase between examples repeat this phrase again"
+    var forward = RetakeMatcher(words: splitTextIntoWords(repeated))
+    precondition(forward.process("repeat this phrase", current: "repeat this phrase between examples ".count).rewind == nil)
+    var common = RetakeMatcher(words: splitTextIntoWords("go to the studio and start over"))
+    precondition(common.process("go to", current: 24).rewind == nil)
+    precondition(common.process("go to the", current: 24).rewind == nil)
+    let ending = "make a fresh recording and try the final sentence"
+    voice.updateText(ending, preservingCharCount: ending.count)
+    voice.matchCharacters(spoken: "make a fresh recording")
+    precondition(voice.recognizedCharCount == "make a fresh recording ".count)
+    voice.matchCharacters(spoken: "make a fresh recording and try the final sentence")
+    precondition(voice.recognizedCharCount == ending.count)
+    print("Retake rewind, continuation, final line, duplicate partials, cues, 100-word limit and forward preference passed")
+}
+
+// Synthetic AAC only: CI never requests a microphone.
+private func testTakeFile() throws {
+    let files = FileManager.default
+    let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: dir) }
+    let source = dir.appendingPathComponent("recovery.m4a")
+    let target = dir.appendingPathComponent("chosen.m4a")
+    do {
+        let file = try AVAudioFile(forWriting: source, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1
+        ])
+        let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4410)!
+        buffer.frameLength = 4410
+        buffer.floatChannelData![0].initialize(repeating: 0, count: 4410)
+        try file.write(from: buffer)
+    }
+    try TakeFile.verify(source)
+    try TakeFile.save(source, to: target)
+    try TakeFile.verify(target)
+    precondition(!files.fileExists(atPath: source.path))
+    try Data().write(to: source)
+    do {
+        try TakeFile.save(source, to: target)
+        preconditionFailure("Invalid audio must not replace an existing take")
+    } catch {
+        try TakeFile.verify(target)
+        precondition(files.fileExists(atPath: source.path))
+    }
+    print("Audio file validation, save and failure recovery passed")
 }
 
 // Render through the same hosting view used by the secondary NSPanel, without

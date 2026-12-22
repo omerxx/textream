@@ -7,21 +7,28 @@ struct SessionControls: View {
     @Binding var armed: Bool
     @State private var devices = AudioInputDevice.allInputDevices()
     @Bindable private var settings = NotchSettings.shared
-    private let recorder = QuickTimeRecorder.shared
+    private let recorder = TakeRecorder.shared
+
+    private var defaultLabel: String {
+        let pinned = running && settings.selectedMicUID.isEmpty
+            ? TextreamService.shared.overlayController.speechRecognizer.sessionInputUID : nil
+        let mic = AudioInputDevice.selected(pinned ?? "", devices: devices)
+        return "System Default — " + (mic?.name ?? "Unavailable")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "mic.fill")
                 Picker("Voice input", selection: $settings.selectedMicUID) {
-                    Text("System Default").tag("")
+                    Text(defaultLabel).tag("")
                     ForEach(devices) { mic in Text(mic.name).tag(mic.uid) }
                     if !settings.selectedMicUID.isEmpty && !devices.contains(where: { $0.uid == settings.selectedMicUID }) {
                         Text("Disconnected").tag(settings.selectedMicUID)
                     }
                 }
                 .labelsHidden()
-                .disabled(dictating || recorder.isRecording || recorder.preparing)
+                .disabled(dictating || recorder.busy)
                 Button { devices = AudioInputDevice.allInputDevices() } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -30,12 +37,15 @@ struct SessionControls: View {
             HStack {
                 if recorder.preparing {
                     ProgressView().controlSize(.small)
-                    Text("Checking QuickTime input…")
+                    Text("Starting audio…")
+                } else if recorder.finishing {
+                    Text("Saving audio…")
                 } else if recorder.isRecording {
-                    Label("QuickTime recording", systemImage: "record.circle.fill").foregroundStyle(.red)
+                    Label("Recording .m4a", systemImage: "record.circle.fill").foregroundStyle(.red)
                     Button("Stop audio") { recorder.stop() }
                 } else {
-                    Toggle("Record this take in QuickTime", isOn: $armed)
+                    Toggle("Record audio (.m4a)", isOn: $armed)
+                        .help("Save a QuickTime-compatible audio file when you stop")
                         .disabled(running || dictating)
                 }
                 Spacer()
@@ -55,7 +65,7 @@ struct SessionControls: View {
             let voice = TextreamService.shared.overlayController.speechRecognizer
             guard running, settings.listeningMode != .classic, !recorder.isRecording,
                   voice.isListening || voice.isStarting || voice.error != nil else { return }
-            voice.sessionInputUID = nil
+            voice.sessionInputUID = AudioInputDevice.selected(settings.selectedMicUID, devices: devices)?.uid
             voice.stop()
             voice.resume()
         }

@@ -34,9 +34,10 @@
   position 40% from the top, white on black. Select the corresponding profile
   instead for Fullscreen, Floating or Notch. Changing the profile being edited
   does not switch the output device. Set routing before starting.
-- Choose the microphone above the editor. Refresh the list after plugging in a new
-  device. Outside a QuickTime take you can switch mics during tracking. This
-  restarts audio capture at the current word, not the beginning of the script.
+- **System Default** resolves the current macOS input at the start of each take.
+  Both tracking and recording use that same device for the take. The picker
+  shows the device name and allows a one-take override. After stopping,
+  the picker returns to System Default.
 - **⌘Return** starts or stops. The Mac keeps the editor and inspector visible.
   A live monitor above the editor contains pause/resume and navigation controls.
   With External active, the Elgato shows the script without a second Mac overlay.
@@ -61,20 +62,26 @@
   but keeps saved snapshots. The factory preset is always recoverable.
 - These controls are for native Mac outputs, not browser/Director clients or iOS.
 
-## Optional QuickTime audio
+## Retakes and saving audio
 
-Enable **Record this take in QuickTime** before pressing Play. The option
-resets each take. Allow macOS Automation for Textream Custom to control
-QuickTime Player and microphone access for both apps. Close other active QuickTime
-recording previews first. System Default is resolved at the start. Textream
-checks QuickTime’s actual preview input via Core Audio before recording.
-If QuickTime cannot switch automatically, use the menu next to its red Record
-button to select the requested mic, then click **Check Again** in Textream.
-Do not press Record yourself. The input selector stays locked during the take.
-Stopping the prompter or quitting stops the owned recording; **Stop audio**
-can stop it earlier. Pausing the prompter or scrolling does not pause QuickTime.
-Save the unsaved document in QuickTime. If automation fails, check the recording
-window directly. No scripting of other open documents is required.
+In Word Tracking, repeat a distinctive phrase from the last 100 spoken words
+on the current page. Textream follows the new take from the next unread word.
+It needs two distinctive words or a longer phrase; a single word does not
+trigger a rewind. A matching continuation near the current position wins over
+an earlier occurrence. Use the wheel or click a word for ambiguous passages.
+
+**Record audio (.m4a)** starts enabled; changing it is remembered. Textream
+records directly using AVFoundation, without launching or controlling QuickTime
+Player. Pausing tracking, scrolling and repeating lines keep a single continuous
+recording. Word Tracking stays on the last page while recording so you can
+retake the ending. Stop explicitly with **⌘Return** or the stop button.
+
+**Stop audio** ends just the recording. Stopping the prompter also ends any
+active recording. Choose the filename and folder in the native Save dialog.
+Cancel reveals the recovery copy in Finder. If saving fails, look in
+`~/Library/Application Support/Textream Custom/Unsaved Takes/`.
+The original is removed only after a verified copy has been saved.
+This applies to new takes, not recordings made in QuickTime Player.
 
 ## Build and maintain
 
@@ -124,4 +131,6 @@ external and fullscreen. The compact views used NotchSettings font presets.
 ReadingStyle now separates the four modes. PromptLayout measures each output
 independently and maps layout fragments back to the original speech offsets.
 MarqueeTextView uses this geometry for display, navigation and timed scrolling.
-SpeechRecognizer adds input routing checks only; speech matching and recognition engines remain upstream.
+RetakeMatcher adds a bounded backward check ahead of the upstream forward
+matcher. SpeechRecognizer keeps the existing Apple and local recognition
+engines. TakeRecorder handles microphone capture and the native Save panel.

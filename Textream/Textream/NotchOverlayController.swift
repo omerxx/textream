@@ -817,7 +817,8 @@ struct NotchOverlayView: View {
     }
 
     var isDone: Bool {
-        totalCharCount > 0 && effectiveCharCount >= totalCharCount
+        if listeningMode == .wordTracking && !hasNextPage && speechRecognizer.holdFinalLine { return false }
+        return totalCharCount > 0 && effectiveCharCount >= totalCharCount
     }
 
     // Interpolated values based on expansion
@@ -1409,7 +1410,8 @@ struct FloatingOverlayView: View {
     }
 
     var isDone: Bool {
-        totalCharCount > 0 && effectiveCharCount >= totalCharCount
+        if listeningMode == .wordTracking && !hasNextPage && speechRecognizer.holdFinalLine { return false }
+        return totalCharCount > 0 && effectiveCharCount >= totalCharCount
     }
 
     private var isEffectivelyListening: Bool {

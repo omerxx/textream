@@ -20,8 +20,8 @@ struct ContentView: View {
     @State private var dropError: String?
     @State private var dropAlertTitle: String = "Import Error"
     @State private var selectedTab = SettingsTab.typography
-    @State private var recordTake = false
-    private let recorder = QuickTimeRecorder.shared
+    @AppStorage("recordAudioTakes") private var recordTake = true
+    private let recorder = TakeRecorder.shared
     @State private var showAbout = false
     @State private var languageSuggestion: SpeechLanguageSuggestion?
     @State private var ignoredLanguageIdentifier: String?
@@ -366,7 +366,7 @@ Happy presenting! [wave]
                                     .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                             }
                             .buttonStyle(.plain)
-                            .disabled((!isRunning && !hasAnyContent) || isRecording || recorder.preparing)
+                            .disabled((!isRunning && (!hasAnyContent || recorder.busy)) || isRecording)
                             .opacity((!hasAnyContent && !isRunning) || isRecording ? 0.4 : 1)
                         }
                     }
@@ -532,7 +532,7 @@ Happy presenting! [wave]
             Divider()
             SettingsView(settings: NotchSettings.shared, selectedTab: $selectedTab, running: isRunning)
         }
-        .alert("QuickTime recording", isPresented: Binding(
+        .alert("Audio recording", isPresented: Binding(
             get: { recorder.failure != nil }, set: { if !$0 { recorder.failure = nil } }
         )) { Button("OK") { recorder.failure = nil } } message: { Text(recorder.failure ?? "") }
         .alert(dropAlertTitle, isPresented: Binding(get: { dropError != nil }, set: { if !$0 { dropError = nil } })) {
@@ -776,7 +776,7 @@ Happy presenting! [wave]
     }
 
     private func startSession() async {
-        guard hasAnyContent, !isRunning, !isRecording, !recorder.preparing, !recorder.isRecording else { return }
+        guard hasAnyContent, !isRunning, !isRecording, !recorder.busy else { return }
         let uid = NotchSettings.shared.selectedMicUID
         let input = AudioInputDevice.selected(uid, devices: AudioInputDevice.allInputDevices())
         if recordTake || NotchSettings.shared.listeningMode != .classic {
@@ -787,7 +787,6 @@ Happy presenting! [wave]
             }
         }
         if recordTake, let input {
-            recordTake = false
             guard await recorder.start(mic: input) else { return }
             guard hasAnyContent, !isRunning, !isRecording else {
                 recorder.stop()
@@ -795,16 +794,21 @@ Happy presenting! [wave]
             }
         }
         isTextFocused = false
-        service.overlayController.speechRecognizer.sessionInputUID = recorder.captureUID
+        service.overlayController.speechRecognizer.sessionInputUID = input?.uid
+        service.overlayController.speechRecognizer.holdFinalLine = recordTake
         service.onOverlayDismissed = { [self] in
-            service.overlayController.speechRecognizer.sessionInputUID = nil
-            recorder.stop()
             isRunning = false
+            service.overlayController.speechRecognizer.sessionInputUID = nil
+            service.overlayController.speechRecognizer.holdFinalLine = false
+            NotchSettings.shared.selectedMicUID = ""
+            recorder.stop()
             service.readPages.removeAll()
             NSApp.activate(ignoringOtherApps: true)
             // Reading panels can become key for arrow navigation. Restore
             // the editor explicitly when the reading session ends.
-            NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+            if !recorder.finishing {
+                NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+            }
         }
         service.readPages.removeAll()
         // If the current page is empty, find the first non-empty page

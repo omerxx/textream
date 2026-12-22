@@ -101,7 +101,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             event.eventID == kAEQuitApplication,
             event.paramDescriptor(forKeyword: kAEQuitReason) == nil
         else {
-            return .terminateNow
+            return TakeRecorder.shared.finishBeforeQuit()
         }
 
         let senderPID = event.attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value ?? 0
@@ -116,7 +116,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        QuickTimeRecorder.shared.stop()
         // Release the local model while the process is still fully alive: the
         // native Metal backend asserts if its device tears down during static
         // destruction while a model is still loaded (upstream ggml constraint).

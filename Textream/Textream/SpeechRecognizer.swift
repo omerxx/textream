@@ -102,6 +102,8 @@ class SpeechRecognizer {
     let playback = PrompterPlayback()
     var sessionInputUID: String?
     var recognizedCharCount: Int = 0
+    var holdFinalLine = false
+    @ObservationIgnored private var retakes = RetakeMatcher()
     var isListening: Bool = false
     var isStarting: Bool = false
     var error: String?
@@ -165,6 +167,7 @@ class SpeechRecognizer {
         let words = splitTextIntoWords(text)
         let collapsed = words.joined(separator: " ")
         sourceText = collapsed
+        retakes = RetakeMatcher(words: words)
         normalizedSource = Self.normalize(collapsed)
         annotationRanges = SpeechTextAlignment.annotationRanges(in: collapsed)
         recognizedCharCount = min(preservingCharCount, collapsed.count)
@@ -189,6 +192,7 @@ class SpeechRecognizer {
         recognizedCharCount = targetOffset
         matchStartOffset = targetOffset
         recentMatchPositions = []
+        retakes.resetTranscript()
         if isListening && (distance > 500 || !audioEngine.isRunning) {
             // Far jump, or the engine died without a config-change callback —
             // fall back to a full restart (also refreshes contextualStrings).
@@ -207,6 +211,7 @@ class SpeechRecognizer {
         let words = splitTextIntoWords(text)
         let collapsed = words.joined(separator: " ")
         sourceText = collapsed
+        retakes = RetakeMatcher(words: words)
         normalizedSource = Self.normalize(collapsed)
         annotationRanges = SpeechTextAlignment.annotationRanges(in: collapsed)
         recognizedCharCount = advancePastAnnotations(from: 0)
@@ -480,6 +485,7 @@ class SpeechRecognizer {
         isStarting = true
         // New session = fresh transcript (see restartTask for why
         // lastSpokenText must be cleared alongside the anchor)
+        retakes.resetTranscript()
         spokenAnchorPrefix = ""
         lastSpokenText = ""
 
@@ -787,6 +793,8 @@ class SpeechRecognizer {
                     // progress so old transcripts can't be re-matched.
                     self.matchStartOffset = self.recognizedCharCount
                     self.recentMatchPositions = []
+                    self.spokenAnchorPrefix = ""
+                    self.retakes.resetTranscript()
                 }
                 self.retryCount = 0
                 self.lastSpokenText = text
@@ -929,6 +937,7 @@ class SpeechRecognizer {
         // a jump taken before the first new result would otherwise anchor on
         // the old task's transcript and trim away everything the new task
         // ever produces.
+        retakes.resetTranscript()
         spokenAnchorPrefix = ""
         lastSpokenText = ""
 
@@ -1048,7 +1057,7 @@ class SpeechRecognizer {
 
     // MARK: - Fuzzy character-level matching
 
-    private func matchCharacters(spoken fullSpoken: String) {
+    func matchCharacters(spoken fullSpoken: String) {
         // Results computed before a jump can be delivered just after it —
         // don't match pre-jump speech against the text at the new offset.
         guard Date().timeIntervalSince(lastJumpAt) > 0.3 else { return }
@@ -1065,6 +1074,19 @@ class SpeechRecognizer {
             spoken = String(fullSpoken.dropFirst(trimLen))
         }
         guard !spoken.isEmpty else { return }
+
+        if NotchSettings.shared.listeningMode == .wordTracking {
+            let match = retakes.process(spoken, current: recognizedCharCount)
+            if let offset = match.rewind {
+                // Keep the microphone and current recognition task running.
+                recognizedCharCount = offset
+                matchStartOffset = offset
+                recentMatchPositions = []
+                return
+            }
+            spoken = match.forward
+            guard !spoken.isEmpty else { return }
+        }
 
         // Strategy 1: character-level fuzzy match from the start offset
         let charResult = charLevelMatch(spoken: spoken)
