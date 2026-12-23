@@ -78,6 +78,15 @@ func runPresentationTests() {
                    AudioInputDevice(id: 2, uid: "two", name: "USB")]
     precondition(AudioInputDevice.selected("two", devices: devices)?.id == 2)
     precondition(AudioInputDevice.selected("missing", devices: devices) == nil)
+    let routing = NotchSettings()
+    precondition(routing.workspaceOutput == .fullscreen)
+    routing.externalDisplayMode = .mirror
+    precondition(routing.workspaceOutput == .external)
+    routing.fullscreenScreenID = 14
+    routing.workspaceOutput = .fullscreen
+    precondition(routing.overlayMode == .fullscreen && routing.externalDisplayMode == .off)
+    precondition(routing.fullscreenScreenID == 14)
+    print("Fullscreen default, saved target and single-output routing passed")
     testExternalView()
     testRetakes()
     try! testTakeFile()
@@ -146,7 +155,15 @@ private func testTakeFile() throws {
         try file.write(from: buffer)
     }
     try TakeFile.verify(source)
+    let second = dir.appendingPathComponent("next.m4a")
+    try files.copyItem(at: source, to: second)
     try TakeFile.save(source, to: target)
+    let firstBytes = try Data(contentsOf: target)
+    let nextTarget = dir.appendingPathComponent("next-saved.m4a")
+    try TakeFile.save(second, to: nextTarget)
+    try TakeFile.verify(nextTarget)
+    let unchanged = try Data(contentsOf: target)
+    precondition(unchanged == firstBytes)
     try TakeFile.verify(target)
     precondition(!files.fileExists(atPath: source.path))
     try Data().write(to: source)

@@ -79,9 +79,9 @@ struct SettingsView: View {
                 case .reading:
                     readingTab
                 case .teleprompter:
-                    teleprompterTab.disabled(running)
+                    teleprompterTab.disabled(running || TakeRecorder.shared.busy)
                 case .external:
-                    externalTab.disabled(running)
+                    externalTab.disabled(running || TakeRecorder.shared.busy)
                 case .browser:
                     browserTab
                 case .director:
@@ -994,7 +994,7 @@ struct SettingsView: View {
         settings.fontColorPreset = .white
         settings.cueColorPreset = .white
         settings.cueBrightness = .dim
-        settings.overlayMode = .pinned
+        settings.overlayMode = .fullscreen
         settings.notchDisplayMode = .followMouse
         settings.pinnedScreenID = 0
         settings.floatingGlassEffect = false

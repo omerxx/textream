@@ -3,7 +3,7 @@ import AppKit
 
 struct TypographySettingsView: View {
     let running: Bool
-    @State private var mode = Presentation.external
+    @State private var mode = Presentation.fullscreen
     @State private var name = ""
     private let profiles = PresentationSettings.shared
     private static let families = NSFontManager.shared.availableFontFamilies.sorted {
@@ -54,17 +54,11 @@ struct TypographySettingsView: View {
             .id(mode)
         }
         .padding(14)
-        .onChange(of: running, initial: true) { _, active in
-            guard active else { return }
-            if TextreamService.shared.externalDisplayController.isShowing {
-                mode = .external
-            } else {
-                switch NotchSettings.shared.overlayMode {
-                case .pinned: mode = .pinned
-                case .floating: mode = .floating
-                case .fullscreen: mode = .fullscreen
-                }
-            }
+        .onChange(of: NotchSettings.shared.workspaceOutput, initial: true) { _, output in
+            mode = output
+        }
+        .onChange(of: running) { _, active in
+            if active { mode = NotchSettings.shared.workspaceOutput }
         }
     }
 

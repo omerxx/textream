@@ -389,6 +389,29 @@ class NotchSettings {
         didSet { UserDefaults.standard.set(cueBrightness.rawValue, forKey: "cueBrightness") }
     }
 
+    var workspaceOutput: Presentation {
+        get {
+            if externalDisplayMode != .off { return .external }
+            switch overlayMode {
+            case .fullscreen: return .fullscreen
+            case .pinned: return .pinned
+            case .floating: return .floating
+            }
+        }
+        set {
+            switch newValue {
+            case .external:
+                if externalDisplayMode == .off { externalDisplayMode = .teleprompter }
+                return
+            case .fullscreen: overlayMode = .fullscreen
+            case .pinned: overlayMode = .pinned
+            case .floating: overlayMode = .floating
+            }
+            // A fullscreen target is the sole output, even if External was on.
+            externalDisplayMode = .off
+        }
+    }
+
     var overlayMode: OverlayMode {
         didSet { UserDefaults.standard.set(overlayMode.rawValue, forKey: "overlayMode") }
     }
@@ -543,7 +566,7 @@ class NotchSettings {
         self.fontColorPreset = FontColorPreset(rawValue: UserDefaults.standard.string(forKey: "fontColorPreset") ?? "") ?? .white
         self.cueColorPreset = FontColorPreset(rawValue: UserDefaults.standard.string(forKey: "cueColorPreset") ?? "") ?? .white
         self.cueBrightness = CueBrightness(rawValue: UserDefaults.standard.string(forKey: "cueBrightness") ?? "") ?? .dim
-        self.overlayMode = OverlayMode(rawValue: UserDefaults.standard.string(forKey: "overlayMode") ?? "") ?? .pinned
+        self.overlayMode = OverlayMode(rawValue: UserDefaults.standard.string(forKey: "overlayMode") ?? "") ?? .fullscreen
         self.notchDisplayMode = NotchDisplayMode(rawValue: UserDefaults.standard.string(forKey: "notchDisplayMode") ?? "") ?? .followMouse
         let savedPinnedScreenID = UserDefaults.standard.integer(forKey: "pinnedScreenID")
         self.pinnedScreenID = UInt32(savedPinnedScreenID)

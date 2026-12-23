@@ -347,7 +347,7 @@ Happy presenting! [wave]
                                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                             }
                             .buttonStyle(.plain)
-                            .disabled(isRunning || recorder.preparing)
+                            .disabled(isRunning || recorder.busy)
                             .opacity(isRunning ? 0.4 : 1)
 
                             Button {
@@ -533,7 +533,7 @@ Happy presenting! [wave]
             SettingsView(settings: NotchSettings.shared, selectedTab: $selectedTab, running: isRunning)
         }
         .alert("Audio recording", isPresented: Binding(
-            get: { recorder.failure != nil }, set: { if !$0 { recorder.failure = nil } }
+            get: { !recorder.busy && recorder.failure != nil }, set: { if !$0 { recorder.failure = nil } }
         )) { Button("OK") { recorder.failure = nil } } message: { Text(recorder.failure ?? "") }
         .alert(dropAlertTitle, isPresented: Binding(get: { dropError != nil }, set: { if !$0 { dropError = nil } })) {
             Button("OK") { dropError = nil }
@@ -622,6 +622,7 @@ Happy presenting! [wave]
         .onReceive(NotificationCenter.default.publisher(for: .startPrompter)) { _ in
             if isRunning { stop(); return }
             guard !isRecording, hasAnyContent else { return }
+            if recorder.busy { NSSound.beep(); return }
             run()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
@@ -777,7 +778,16 @@ Happy presenting! [wave]
 
     private func startSession() async {
         guard hasAnyContent, !isRunning, !isRecording, !recorder.busy else { return }
-        let uid = NotchSettings.shared.selectedMicUID
+        let settings = NotchSettings.shared
+        let output = settings.workspaceOutput
+        let screens = NSScreen.screens
+        if (output == .fullscreen && !screens.contains { $0.displayID == settings.fullscreenScreenID }) ||
+           (output == .external && !screens.dropFirst().contains { $0.displayID == settings.externalScreenID }) {
+            dropAlertTitle = "Display unavailable"
+            dropError = "Select a connected prompter display before starting."
+            return
+        }
+        let uid = settings.selectedMicUID
         let input = AudioInputDevice.selected(uid, devices: AudioInputDevice.allInputDevices())
         if recordTake || NotchSettings.shared.listeningMode != .classic {
             guard input != nil else {
@@ -787,7 +797,9 @@ Happy presenting! [wave]
             }
         }
         if recordTake, let input {
-            guard await recorder.start(mic: input) else { return }
+            guard await recorder.start(mic: input, onInterruption: {
+                service.overlayController.dismiss()
+            }), recorder.isRecording else { return }
             guard hasAnyContent, !isRunning, !isRecording else {
                 recorder.stop()
                 return

@@ -24,16 +24,18 @@
 ## Elgato Prompter
 
 - Use the Prompter as an extended display in [Display mode](https://www.elgato.com/us/en/p/prompter).
-  In the right inspector, choose **External → Teleprompter → Target Display → Elgato Prom.**
-  Choose Mirror only if the text is backwards. This dedicated DisplayLink output
-  is capturable: **do not share or record that display**. The overlay privacy
-  toggle is separate. If using a dragged floating overlay instead, uncheck
-  **Hide from Screen Sharing** before starting.
-- **Typography & Layout → External** defaults to **Elgato Prompter**: 72 pt,
-  20% per horizontal side, 10% per vertical side, 1.3× line advance, reading
-  position 40% from the top, white on black. Select the corresponding profile
-  instead for Fullscreen, Floating or Notch. Changing the profile being edited
-  does not switch the output device. Set routing before starting.
+  Above the script, choose **Fullscreen → Elgato Prom.** next to the display
+  icon. Fullscreen is the default output and opens the Fullscreen typography
+  profile. The target is remembered. If it disconnects, select a connected
+  screen before pressing Play. Fullscreen uses a single output, not an
+  additional External overlay.
+- On DisplayLink, turn off **Teleprompter → Hide from Screen Sharing** if the
+  screen is black. This makes the output capturable: do not share that display.
+  If you need reversed text, use **External → Mirror** instead.
+- **Typography & Layout → Fullscreen** edits the fullscreen output. Apply the
+  **Elgato Prompter** preset for 72 pt, 20% per horizontal side, 10% per vertical
+  side, 1.3× line advance, 40% reading position, white on black. Changing the
+  typography profile alone does not reroute the display.
 - **System Default** resolves the current macOS input at the start of each take.
   Both tracking and recording use that same device for the take. The picker
   shows the device name and allows a one-take override. After stopping,
@@ -72,12 +74,17 @@ an earlier occurrence. Use the wheel or click a word for ambiguous passages.
 
 **Record audio (.m4a)** starts enabled; changing it is remembered. Textream
 records directly using AVFoundation, without launching or controlling QuickTime
-Player. Pausing tracking, scrolling and repeating lines keep a single continuous
+Player. With recording enabled, Play waits for a positive recorded duration
+in a new file before starting the prompt. If capture fails to start, the script
+stays stopped. An unexpected end to recording also stops the presentation.
+Pausing tracking, scrolling and repeating lines keep a single continuous
 recording. Word Tracking stays on the last page while recording so you can
 retake the ending. Stop explicitly with **⌘Return** or the stop button.
 
 **Stop audio** ends just the recording. Stopping the prompter also ends any
-active recording. Choose the filename and folder in the native Save dialog.
+active recording. Play stays locked while the file finishes and until the
+native Save dialog is resolved. Each take gets a unique suggested name.
+Choose the filename and folder, then press Play for the next take.
 Cancel reveals the recovery copy in Finder. If saving fails, look in
 `~/Library/Application Support/Textream Custom/Unsaved Takes/`.
 The original is removed only after a verified copy has been saved.

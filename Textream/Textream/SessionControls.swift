@@ -6,6 +6,7 @@ struct SessionControls: View {
     let dictating: Bool
     @Binding var armed: Bool
     @State private var devices = AudioInputDevice.allInputDevices()
+    @State private var screens = NSScreen.screens
     @Bindable private var settings = NotchSettings.shared
     private let recorder = TakeRecorder.shared
 
@@ -16,8 +17,47 @@ struct SessionControls: View {
         return "System Default — " + (mic?.name ?? "Unavailable")
     }
 
+    private func refreshScreens() {
+        screens = NSScreen.screens
+        if settings.fullscreenScreenID == 0 {
+            let preferred = screens.first { $0.displayName.localizedCaseInsensitiveContains("Elgato") }
+            settings.fullscreenScreenID = (preferred ?? NSScreen.main)?.displayID ?? 0
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "display")
+                Picker("Prompter", selection: $settings.workspaceOutput) {
+                    ForEach([Presentation.fullscreen, .floating, .pinned, .external], id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
+                }
+                .labelsHidden()
+                .help("Prompter output")
+                .fixedSize()
+                if settings.workspaceOutput == .fullscreen || settings.workspaceOutput == .external {
+                    let external = settings.workspaceOutput == .external
+                    let targets = external ? Array(screens.dropFirst()) : screens
+                    let target = external ? $settings.externalScreenID : $settings.fullscreenScreenID
+                    Picker("Target display", selection: target) {
+                        ForEach(targets, id: \.displayID) { screen in
+                            Text(screen.displayName).tag(screen.displayID)
+                        }
+                        if !targets.contains(where: { $0.displayID == target.wrappedValue }) {
+                            Text("Select display…").tag(target.wrappedValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .help("Target display")
+                }
+            }
+            .disabled(running || dictating || recorder.busy)
+            .onAppear { refreshScreens() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+                refreshScreens()
+            }
             HStack {
                 Image(systemName: "mic.fill")
                 Picker("Voice input", selection: $settings.selectedMicUID) {
@@ -37,12 +77,15 @@ struct SessionControls: View {
             HStack {
                 if recorder.preparing {
                     ProgressView().controlSize(.small)
-                    Text("Starting audio…")
+                    Text("Waiting for audio…")
                 } else if recorder.finishing {
                     Text("Saving audio…")
                 } else if recorder.isRecording {
-                    Label("Recording .m4a", systemImage: "record.circle.fill").foregroundStyle(.red)
+                    Label("Recording .m4a", systemImage: "record.circle.fill")
+                        .fixedSize().foregroundStyle(.red)
                     Button("Stop audio") { recorder.stop() }
+                } else if running && armed {
+                    Label("Not recording", systemImage: "mic.slash").foregroundStyle(.orange)
                 } else {
                     Toggle("Record audio (.m4a)", isOn: $armed)
                         .help("Save a QuickTime-compatible audio file when you stop")

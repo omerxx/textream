@@ -48,18 +48,21 @@ enum TakeFile {
     private var session: AVCaptureSession?
     private var output: AVCaptureAudioFileOutput?
     private var take: URL?
-    private(set) var preparing = false
-    private(set) var finishing = false
-    var isRecording: Bool { take != nil && !finishing }
-    var busy: Bool { preparing || finishing || isRecording }
+    private enum Phase { case idle, starting, recording, finalizing, saving }
+    private var phase = Phase.idle
+    var preparing: Bool { phase == .starting }
+    var isRecording: Bool { phase == .recording }
+    var finishing: Bool { phase == .finalizing || phase == .saving }
+    var busy: Bool { phase != .idle }
+    private var onInterruption: (() -> Void)?
     var failure: String?
     private var quitting = false
 
-    func start(mic: AudioInputDevice) async -> Bool {
+    func start(mic: AudioInputDevice, onInterruption: @escaping () -> Void = {}) async -> Bool {
         guard !busy else { return false }
         failure = nil
-        preparing = true
-        defer { preparing = false }
+        phase = .starting
+        defer { if preparing { phase = .idle } }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             failure = "Allow microphone access in System Settings → Privacy & Security."
             return false
@@ -89,7 +92,23 @@ enum TakeFile {
             self.session = session
             take = url
             output.startRecording(to: url, outputFileType: .m4a, recordingDelegate: self)
-            return true
+            // startRecording only queues a request. Never advance the script
+            // until this particular file has actually received audio.
+            let deadline = ContinuousClock.now + .seconds(5)
+            while preparing, take == url {
+                if output.isRecording, output.recordedDuration.seconds > 0 {
+                    self.onInterruption = onInterruption
+                    phase = .recording
+                    return true
+                }
+                if ContinuousClock.now >= deadline {
+                    failure = "No audio received from \(mic.name). The prompter did not start."
+                    finalize(url)
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            return false
         } catch {
             failure = "Could not record from \(mic.name): \(error.localizedDescription)"
             return false
@@ -102,9 +121,40 @@ enum TakeFile {
     }
 
     func stop() {
-        guard isRecording else { return }
-        finishing = true
+        guard isRecording, let take else { return }
+        finalize(take)
+    }
+
+    private func finalize(_ url: URL) {
+        phase = .finalizing
         output?.stopRecording()
+        // Never treat a missing delegate callback as a completed file.
+        // Leave it untouched and release the device before allowing a retry.
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            guard phase == .finalizing, take == url else { return }
+            phase = .saving
+            await releaseCapture()
+            failure = "Audio did not finish. Check the recovery file before retrying:\n\(url.path)"
+            reset()
+        }
+    }
+
+    private func releaseCapture() async {
+        let session = self.session
+        self.session = nil
+        output = nil
+        onInterruption = nil
+        await Task.detached { session?.stopRunning() }.value
+    }
+
+    private func reset() {
+        take = nil
+        phase = .idle
+        if quitting {
+            quitting = false
+            NSApp.reply(toApplicationShouldTerminate: failure == nil)
+        }
     }
 
     func finishBeforeQuit() -> NSApplication.TerminateReply {
@@ -123,32 +173,27 @@ enum TakeFile {
     }
 
     private func finish(_ url: URL, error: Error?) async {
-        guard url == take else { return }
-        finishing = true
-        let session = self.session
-        self.session = nil
-        output = nil
-        await Task.detached { session?.stopRunning() }.value
-        defer {
-            take = nil
-            finishing = false
-            if quitting {
-                quitting = false
-                NSApp.reply(toApplicationShouldTerminate: failure == nil)
-            }
+        guard url == take, phase != .saving else { return }
+        let interrupted = isRecording
+        let failedStart = preparing
+        phase = .saving
+        if interrupted { onInterruption?() }
+        await releaseCapture()
+        defer { reset() }
+        if failedStart {
+            failure = error?.localizedDescription ?? "Recording ended before receiving audio. The prompter did not start."
+        } else if interrupted || error != nil {
+            failure = "Recording stopped unexpectedly. " + (error?.localizedDescription ?? "Check the microphone.")
         }
         do {
             try TakeFile.verify(url)
-            if let error {
-                failure = "Audio ended early: \(error.localizedDescription). Save the partial take."
-            }
             let panel = NSSavePanel()
             panel.title = "Save audio take"
             panel.allowedContentTypes = [.mpeg4Audio]
             panel.canCreateDirectories = true
             let date = DateFormatter()
             date.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            panel.nameFieldStringValue = "Textream \(date.string(from: Date())).m4a"
+            panel.nameFieldStringValue = "Textream \(date.string(from: Date()))-\(url.lastPathComponent.prefix(6)).m4a"
             NSApp.activate(ignoringOtherApps: true)
             guard await panel.begin() == .OK, let destination = panel.url else {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -156,8 +201,8 @@ enum TakeFile {
             }
             try await Task.detached { try TakeFile.save(url, to: destination) }.value
         } catch {
-            let reason = error.localizedDescription
-            failure = "Could not save audio: \(reason)\nRecovery location: \(url.path)"
+            let reason = failure ?? "Could not save audio: \(error.localizedDescription)"
+            failure = "\(reason)\nRecovery location: \(url.path)"
             if FileManager.default.fileExists(atPath: url.path) {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
