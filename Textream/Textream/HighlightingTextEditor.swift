@@ -25,6 +25,9 @@ struct HighlightingTextEditor: NSViewRepresentable {
     @Binding var caretPosition: Int?
     /// Continuously reported current caret position in the editor
     @Binding var editorCaretPosition: Int
+    var pageIndex: Int
+    var vimEnabled: Bool
+    @Binding var vimMode: VimMode
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -38,7 +41,7 @@ struct HighlightingTextEditor: NSViewRepresentable {
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
 
-        let textView = NSTextView()
+        let textView = VimTextView()
         textView.isEditable = true
         textView.isSelectable = true
         textView.allowsUndo = true
@@ -59,7 +62,15 @@ struct HighlightingTextEditor: NSViewRepresentable {
         context.coordinator.textView = textView
 
         // Set initial text and apply highlighting
-        textView.string = text
+        textView.loadScript(text, pageChanged: true)
+        textView.onModeChange = { [weak textView, vimMode = $vimMode] in
+            // Page changes can reset the mode during a SwiftUI update.
+            DispatchQueue.main.async {
+                if let textView { vimMode.wrappedValue = textView.mode }
+            }
+        }
+        textView.vimEnabled = vimEnabled
+        if vimMode != textView.mode { textView.onModeChange?() }
         context.coordinator.applyHighlighting(textView)
 
         updateWritingDirection(textView, text: text)
@@ -68,13 +79,16 @@ struct HighlightingTextEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = scrollView.documentView as? NSTextView else { return }
-
-        if textView.string != text {
-            let selectedRanges = textView.selectedRanges
-            textView.string = text
-            textView.selectedRanges = selectedRanges
+        guard let textView = scrollView.documentView as? VimTextView else { return }
+        let pageChanged = context.coordinator.parent.pageIndex != pageIndex
+        context.coordinator.parent = self
+        if pageChanged || textView.string != text {
+            textView.loadScript(text, pageChanged: pageChanged)
             context.coordinator.applyHighlighting(textView)
+        }
+        if textView.vimEnabled != vimEnabled {
+            textView.vimEnabled = vimEnabled
+            textView.window?.makeFirstResponder(textView)
         }
         updateWritingDirection(textView, text: text)
 
@@ -129,6 +143,9 @@ struct HighlightingTextEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             let pos = textView.selectedRange().location
+            if let editor = textView as? VimTextView, editor.vimEnabled {
+                DispatchQueue.main.async { [weak editor] in editor?.syncNativeSelection() }
+            }
             if parent.editorCaretPosition != pos {
                 DispatchQueue.main.async { [weak self] in
                     self?.parent.editorCaretPosition = pos

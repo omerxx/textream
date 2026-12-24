@@ -64,6 +64,27 @@
   but keeps saved snapshots. The factory preset is always recoverable.
 - These controls are for native Mac outputs, not browser/Director clients or iOS.
 
+## Vim editing (Mac)
+
+Click **VIM** at the bottom left of the script to enable Vim keys. The button
+shows the current mode; click it again to return to standard Mac editing.
+The setting is remembered. Each page starts in **NORMAL** with a block cursor.
+Only the focused script editor uses these bindings, not the prompter or settings.
+
+- **Move:** `h j k l` or arrows, `w b e` by word (`W B E` by whitespace),
+  `0 ^ $` within a line, `gg` / `G` for first / last line. Counts work with
+  motions, e.g. `3w`, `2j`, `5G`. Lines follow script breaks, not screen wrapping.
+- **INSERT:** `i` / `a` before / after the cursor, `I` / `A` at the first
+  nonblank / end of the line, `o` / `O` on a new line below / above.
+- **VISUAL:** `v` selects characters, `V` selects whole lines (**V-LINE**).
+  Move to extend, `o` to swap ends. `Esc` or `Ctrl-[` returns to **NORMAL**.
+- **Edit:** `d` deletes, `c` changes and `y` yanks a selection or motion
+  (`dw`, `ce`, `y$`). Double for lines (`dd`, `cc`, `yy`). `x` deletes a
+  character. `p` / `P` puts the last yank or deletion after / before the cursor.
+  Yanks also copy to the Mac clipboard. `u` undoes, `Ctrl-R` redoes.
+
+This is a subset of Vim editing, not an embedded Neovim instance.
+
 ## Retakes and saving audio
 
 In Word Tracking, repeat a distinctive phrase from the last 100 spoken words

@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var dictationHighlightRange: NSRange? = nil
     @State private var dictationCaretPosition: Int? = nil
     @State private var editorCaretPosition: Int = 0
+    @AppStorage("vimEditing") private var vimEnabled = false
+    @State private var vimMode: VimMode = .normal
     @State private var isDroppingPresentation = false
     @State private var dropError: String?
     @State private var dropAlertTitle: String = "Import Error"
@@ -270,6 +272,35 @@ Happy presenting! [wave]
         dictation.onNewSegment = nil
     }
 
+    private var vimButton: some View {
+        let color: Color = switch vimMode {
+        case .normal: .accentColor
+        case .insert: .green
+        case .visual, .visualLine: .purple
+        }
+        return Button {
+            vimMode = .normal
+            vimEnabled.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "keyboard")
+                Text(vimEnabled ? vimMode.rawValue : "VIM")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            }
+            .fixedSize()
+            .foregroundStyle(vimEnabled ? Color.primary : Color.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(vimEnabled ? color.opacity(0.18) : Color.secondary.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Vim editing")
+        .accessibilityValue(vimEnabled ? vimMode.rawValue : "Off")
+        .help(vimEnabled
+              ? "Vim: Esc for Normal, i to insert, v to select, V for lines. Click to disable."
+              : "Enable Vim editing in the script editor")
+    }
+
     private var mainContent: some View {
         VStack(spacing: 0) {
             if let languageSuggestion {
@@ -277,13 +308,16 @@ Happy presenting! [wave]
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            ZStack {
+            VStack(spacing: 0) {
                 HighlightingTextEditor(
                     text: currentText,
                     font: .systemFont(ofSize: 16, weight: .regular).rounded,
                     highlightRange: dictationHighlightRange,
                     caretPosition: $dictationCaretPosition,
-                    editorCaretPosition: $editorCaretPosition
+                    editorCaretPosition: $editorCaretPosition,
+                    pageIndex: service.currentPageIndex,
+                    vimEnabled: vimEnabled,
+                    vimMode: $vimMode
                 )
                 .onChange(of: editorCaretPosition) { _, newPos in
                     guard isRecording else { return }
@@ -299,81 +333,79 @@ Happy presenting! [wave]
                 .mask(
                     LinearGradient(
                         stops: [
-                            .init(color: .clear, location: 0),
+                            .init(color: vimEnabled ? .white : .clear, location: 0),
                             .init(color: .white, location: 0.03),
                             .init(color: .white, location: 0.93),
-                            .init(color: .clear, location: 1.0)
+                            .init(color: vimEnabled ? .white : .clear, location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
 
-                // Bottom bar
-                VStack {
-                    Spacer()
-                    ZStack {
-                        // Waveform pill centered to full width
-                        if dictation.isRecording {
-                            waveformPill
-                                .transition(.scale(scale: 0.8).combined(with: .opacity))
-                        }
+                // Keep the last line visible above the controls, including at G.
+                HStack(spacing: 10) {
+                    vimButton
+                    Spacer(minLength: 0)
+                    if dictation.isRecording {
+                        waveformPill
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    }
 
-                        // Buttons pinned right
-                        HStack(spacing: 10) {
-                            Spacer()
-
-                            Button {
-                                if isRecording {
-                                    stopRecording()
+                    Spacer(minLength: 0)
+                    HStack(spacing: 10) {
+                        Button {
+                            if isRecording {
+                                stopRecording()
+                            } else {
+                                startRecording()
+                            }
+                        } label: {
+                            Group {
+                                if dictation.isStarting {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
                                 } else {
-                                    startRecording()
+                                    Image(systemName: isRecording ? "pause.fill" : "mic.fill")
+                                        .font(.system(size: 16, weight: .semibold))
                                 }
-                            } label: {
-                                Group {
-                                    if dictation.isStarting {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                            .tint(.white)
-                                    } else {
-                                        Image(systemName: isRecording ? "pause.fill" : "mic.fill")
-                                            .font(.system(size: 16, weight: .semibold))
-                                    }
-                                }
+                            }
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(isRecording ? Color.orange : Color.red)
+                            .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isRunning || recorder.busy)
+                        .opacity(isRunning ? 0.4 : 1)
+
+                        Button {
+                            if isRunning {
+                                stop()
+                            } else {
+                                run()
+                            }
+                        } label: {
+                            Image(systemName: isRunning ? "stop.fill" : "play.fill")
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
-                                .background(isRecording ? Color.orange : Color.red)
+                                .background(isRunning ? Color.red : Color.accentColor)
                                 .clipShape(Circle())
                                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isRunning || recorder.busy)
-                            .opacity(isRunning ? 0.4 : 1)
-
-                            Button {
-                                if isRunning {
-                                    stop()
-                                } else {
-                                    run()
-                                }
-                            } label: {
-                                Image(systemName: isRunning ? "stop.fill" : "play.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .background(isRunning ? Color.red : Color.accentColor)
-                                    .clipShape(Circle())
-                                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled((!isRunning && (!hasAnyContent || recorder.busy)) || isRecording)
-                            .opacity((!hasAnyContent && !isRunning) || isRecording ? 0.4 : 1)
                         }
+                        .buttonStyle(.plain)
+                        .disabled((!isRunning && (!hasAnyContent || recorder.busy)) || isRecording)
+                        .opacity((!hasAnyContent && !isRunning) || isRecording ? 0.4 : 1)
                     }
-                    .padding(20)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
                 .animation(.easeInOut(duration: 0.25), value: isRecording)
-
+            }
+            .overlay {
                 // Drop zone overlay — sits on top so TextEditor doesn't steal the drop
                 if isDroppingPresentation {
                 VStack(spacing: 8) {

@@ -166,5 +166,6 @@ tests.testForwardScreenClampsAtLastRowWithoutRewinding()
 tests.testForwardScreenNeedsLayout()
 tests.testWordStepMovesOneWordAndClampsAtPageEdges()
 tests.testReadingWindowActionBindings()
-print("22 navigation tests; \(failures) failed")
+MainActor.assumeIsolated { testVimEditor() }
+print("22 navigation tests and Vim editor checks; \(failures) failed")
 exit(failures == 0 ? 0 : 1)
